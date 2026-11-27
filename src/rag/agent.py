@@ -6,8 +6,9 @@
 用于可观测性和审查。
 
 注意：本模块与 rag/orchestrator.py 是两套平行的问答实现
-（LangGraph 图式 ReAct vs 手写 retrieve→reason→review 流水线），彼此不调用。
-README 中"基于 LangGraph"的描述只对本模块成立。
+（LangGraph 图式 ReAct + review 条件节点 vs 手写 retrieve→reason→review
+流水线），彼此不调用。
+README 中"基于 LangGraph"的描述只对本模块成立
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ from rag.agent_events import (
 )
 from rag.retrieval import RetrievedContext
 from rag.roles import enterprise_qa_definition
+from rag.reviewer import AnswerReviewer, ReviewReport
 from rag.service import AnswerResult, RAGService
 from rag.tools import Guardrails, ToolCallRecord, ToolRegistry
 from rag.tool_types import ToolContext
@@ -95,6 +97,9 @@ class AgentResponse(BaseModel):
     fallback_used: bool = False
     trail: AgentAuditTrail = Field(default_factory=lambda: AgentAuditTrail(request_id=""))
     duration_seconds: float = 0.0
+    review_status: str = "not_applicable"
+    review_rounds: int = 0
+    review: ReviewReport | None = None
 
 
 class AgentDependencies:
@@ -109,6 +114,7 @@ class AgentDependencies:
         agent_settings: AgentSettings,
         guardrails_settings: GuardrailsSettings,
         listener: AgentEventListener | None = None,
+        reviewer: AnswerReviewer | None = None,
     ) -> None:
         self.executor = executor
         self.rag_service = rag_service
@@ -117,6 +123,7 @@ class AgentDependencies:
         self.agent_settings = agent_settings
         self.guardrails_settings = guardrails_settings
         self.listener = listener
+        self.reviewer = reviewer
 
 
 class AgentState(BaseModel):
@@ -142,6 +149,10 @@ class AgentState(BaseModel):
     fallback_used: bool = False
     final_answer: str | None = None
     stopped_reason: str = "running"
+    review_report: ReviewReport | None = None
+    review_rounds: int = 0
+    review_status: str = "not_applicable"
+    review_feedback: str | None = None
 
     def next_iteration(self) -> int:
         """返回即将进行的推理轮次编号。"""
@@ -162,9 +173,14 @@ def build_agent(dependencies: AgentDependencies) -> typing.Any:
     graph.add_conditional_edges(
         "reason",
         _route_after_reasoning,
-        {"execute_tool": "execute_tool", "finalize": "finalize"},
+        {"execute_tool": "execute_tool", "review": "review"},     # finalize → review
     )
     graph.add_edge("execute_tool", "reason")
+    graph.add_conditional_edges(
+        "review",
+        _route_after_reviewing,
+        {"reason": "reason", "finalize": "finalize"},   
+    )
     graph.add_edge("finalize", END)
 
     return graph.compile()
@@ -255,6 +271,7 @@ class _ReasonNode:
             "attempted_models": list(
                 dict.fromkeys([*state.attempted_models, *attempted_models])
             ),
+            "review_feedback": None,
             "fallback_used": state.fallback_used or used_fallback,
             "stopped_reason": "tool_loop" if response.has_tool_calls() else "ready_to_finalize",
         }
@@ -262,6 +279,122 @@ class _ReasonNode:
             next_state["final_answer"] = response.content
         return next_state
 
+class _ReviewNode:
+    """对答案草稿做发布前审核，不通过时携带反馈回到 reason 重试。
+
+    与 orchestrator 的差异：不显式维护 reasoner_declined 标记。
+    ReviewReport.retryable() 对 no_evidence 返回 False，且规则审核用
+    _is_refusal 豁免拒答文案，因此无证据场景天然不会触发无意义重试。
+    """
+
+    def __init__(self, dependencies: AgentDependencies) -> None:
+        self._dependencies = dependencies
+
+    def run(self, state: AgentState) -> dict[str, typing.Any]:
+        dependencies = self._dependencies
+        review_config = dependencies.agent_settings.review
+        listener = dependencies.listener
+
+        # 审核禁用或未注入 reviewer：直接放行，策略标记 disabled
+        if not review_config.enabled or dependencies.reviewer is None:
+            report = ReviewReport(
+                approved=True, summary="审核已禁用。", strategy="disabled"
+            )
+            _record(
+                state, AgentEventType.REVIEW_STARTED,
+                listener=listener, node="reviewer",
+                status="skipped", message="根据配置，审核环节已被禁用。",
+            )
+            return {
+                "review_report": report,
+                "review_status": "skipped",
+                "review_feedback": None,
+                "citations": state.citations or _build_citations_from_documents(state.documents),
+                "stopped_reason": "review_finalized",
+                "events": state.events,
+            }
+
+        evidence = list(state.documents)
+        citations = state.citations or _build_citations_from_documents(evidence)
+        answer_draft = (state.final_answer or "").strip()
+
+        _record(
+            state, AgentEventType.REVIEW_STARTED,
+            listener=listener, node="reviewer",
+            iteration=state.iterations,
+        )
+
+        report = dependencies.reviewer.review(
+            state.question, answer_draft, evidence
+        )
+
+        _record(
+            state, AgentEventType.REVIEW_COMPLETED,
+            listener=listener, node="reviewer",
+            iteration=state.iterations,
+            status="approved" if report.approved else "blocking",
+            data={
+                "strategy": report.strategy,
+                "issue_count": len(report.issues),
+                "blocking": len(report.blocking),
+                "model": report.model,
+            },
+        )
+        for issue in report.issues:
+            _record(
+                state, AgentEventType.REVIEW_ISSUE,
+                listener=listener, node="reviewer",
+                iteration=state.iterations,
+                message=issue.message,
+                status=issue.severity,
+                data={"code": issue.code, "suggestion": issue.suggestion},
+            )
+
+        max_retries = max(0, review_config.max_retries)
+        can_retry = (
+            not report.approved
+            and report.retryable()
+            and state.review_rounds < max_retries
+        )
+
+        if can_retry:
+            _record(
+                state, AgentEventType.REVIEW_OVERRIDDEN,
+                listener=listener, node="reviewer",
+                status="retry",
+                data={
+                    "round": state.review_rounds + 1,
+                    "issues": [issue.to_dict() for issue in report.blocking],
+                },
+            )
+            return {
+                "review_report": report,
+                "review_rounds": state.review_rounds + 1,
+                "review_status": "retrying",
+                "review_feedback": report.summary,
+                "final_answer": None,   # 清空旧草稿，否则 finalize 会拿到它
+                "citations": citations,
+                "stopped_reason": "review_retry",
+                "events": state.events,
+            }
+
+        # 不可重试 / 重试耗尽
+        if not report.approved and report.blocking:
+            review_status = "rejected"
+        elif report.warnings:
+            review_status = "warning"
+        else:
+            review_status = "approved"
+
+        return {
+            "review_report": report,
+            "review_rounds": state.review_rounds,
+            "review_status": review_status,
+            "review_feedback": None,
+            "citations": citations,
+            "stopped_reason": "review_finalized",
+            "events": state.events,
+        }
 
 class _ToolNode:
     """执行模型请求的每一个工具并持久化证据。"""
@@ -361,6 +494,21 @@ class _FinalizeNode:
         answer = (state.final_answer or "").strip()
         citations = list(state.citations)
 
+         # review 拒绝时不暴露被拒草稿，与 orchestrator 的 _refusal_message 对齐
+        if state.review_status == "rejected":
+            answer = (
+                "已检索到相关文档，但回答未通过审核，暂不提供该结论。"
+                "建议补充或缩小问题范围后重试。"
+            )
+            _record(
+                state, AgentEventType.GUARDRAIL_TRIGGERED,
+                listener=self._dependencies.listener,
+                iteration=state.iterations,
+                node="finalize",
+                status="warning",
+                message="回答未通过审核，已替换为安全拒答。",
+            )
+
         if not answer:
             answer = "当前无法从已授权知识库中确认该问题，建议补充相关文档或联系知识库管理员。"
             _record(
@@ -391,10 +539,14 @@ class _FinalizeNode:
             "stopped_reason": "completed",
         }
 
-
 def _route_after_reasoning(state: AgentState) -> str:
     if state.stopped_reason == "tool_loop":
         return "execute_tool"
+    return "review"
+
+def _route_after_reviewing(state: AgentState) -> str:
+    if state.stopped_reason == "review_retry":
+        return "reason"
     return "finalize"
 
 
@@ -515,7 +667,9 @@ def _capture_retrieval_documents(
                 "score": document.score,
                 "rerank_score": document.rerank_score,
                 "tenant_id": document.tenant_id,
+                "owner_id": getattr(document, "owner_id", None),
                 "snippet": _extract_snippet(document.content),
+                "content": document.content, 
             }
         )
     _record(
@@ -559,9 +713,18 @@ def _document_to_citation(document: dict[str, typing.Any]) -> dict[str, typing.A
         "page": document.get("page"),
     }
 
+def _build_citations_from_documents(
+    documents: list[dict[str, typing.Any]],
+) -> list[dict[str, typing.Any]]:
+    return [_document_to_citation(document) for document in documents]
 
 def _build_reasoning_messages(state: AgentState) -> list[dict[str, typing.Any]]:
     messages: list[dict[str, typing.Any]] = [{"role": "system", "content": _SYSTEM_PROMPT}]
+    if state.review_feedback:
+        messages.append({
+            "role": "system",
+            "content": f"审核反馈（请据此修正，不要引用不存在的来源）：\n{state.review_feedback}",
+        })
     if state.additional_context:
         messages.append(
             {"role": "system", "content": f"附加上下文：\n{state.additional_context}"}
@@ -742,13 +905,16 @@ def _build_agent_response(
         citations=list(state.citations),
         tool_calls=list(state.tool_calls),
         iterations=state.iterations,
-        stopped_reason=stopped_reason,
         model=state.model,
         documents=list(state.documents),
         attempted_models=list(state.attempted_models),
         fallback_used=state.fallback_used,
         trail=trail,
         duration_seconds=elapsed_seconds,
+        review_status=state.review_status,
+        review_rounds=state.review_rounds,
+        review=state.review_report,
+        stopped_reason=stopped_reason,
     )
 
 
@@ -782,6 +948,7 @@ def create_agent_runner(
     tool_registry: ToolRegistry,
     agent_settings: AgentSettings,
     guardrails_settings: GuardrailsSettings,
+    reviewer: AnswerReviewer | None = None,
 ) -> AgentRunner:
     """创建完全装配好的智能体运行器。"""
     dependencies = AgentDependencies(
@@ -792,6 +959,7 @@ def create_agent_runner(
         agent_settings=agent_settings,
         guardrails_settings=guardrails_settings,
         listener=LoggingAgentEventListener(logger, only_types=None),
+        reviewer=reviewer,
     )
     return AgentRunner(build_agent(dependencies), dependencies)
 

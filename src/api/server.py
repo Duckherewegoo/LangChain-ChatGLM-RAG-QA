@@ -5,8 +5,9 @@
 
 两条问答路径并存：
     - /v1/answer、/v1/agent → 手写多角色编排器（含审核，无 LangGraph）；
-    - /v1/agent/stream → LangGraph 智能体（无审核，流式输出）。
-二者互不调用。需要审核走 /v1/agent；需要流式走 /v1/agent/stream。
+    - /v1/agent/stream → LangGraph 智能体（含 review 条件节点，流式输出）。
+二者共享 AnswerReviewer / Guardrails / ToolRegistry，但编排层互不调用：
+需要非流式的完整响应走 /v1/agent；需要流式走 /v1/agent/stream。
 
 安全说明（待补齐）：
     /v1/ingest 接收客户端提供的文件路径，未做路径白名单校验；
@@ -45,6 +46,8 @@ from api.schemas import (
     IngestResponseBody,
     MessageResponseBody,
     RetrievedDocumentView,
+    ReviewIssueView,
+    ReviewReportView,
 )
 from base.exceptions import RAGError, ResourceNotFoundError, ValidationError
 from base.observability import (
@@ -288,8 +291,10 @@ def create_app(container: Container | None = None) -> FastAPI:
         )
 
         # trail_store 是 Container 的属性，不是 AgentRunner 的
-        # 注（P1-4）：只有本端点写 trail_store；/v1/answer 与 /v1/agent/stream
-        # 不写，因此 get_agent_trail 对后两者返回 404。
+        # 注（P1-4）：只有本端点写 trail_store；/v1/answer 不写。
+        # /v1/agent/stream 拿到的是事件流而非完整 AgentResponse，无法直接 put；其 review_status 与审计轨迹当前不可通过 /v1/agent/{id}/trail 查询——
+        # 这是已知缺口，修复需让 AgentRunner.stream 在结束时暴露 trail。
+
         dependencies.trail_store.put(response.request_id, response.trail)
 
         return AgentResponseBody(
@@ -307,6 +312,28 @@ def create_app(container: Container | None = None) -> FastAPI:
             documents=response.documents,
             attempted_models=response.attempted_models,
             fallback_used=response.fallback_used,
+            review_status=response.review_status,
+            review_rounds=response.review_rounds,
+            review=(
+                ReviewReportView(
+                    approved=response.review.approved,
+                    issues=[
+                        ReviewIssueView(
+                            code=issue.code,
+                            severity=issue.severity,
+                            message=issue.message,
+                            suggestion=issue.suggestion,
+                            retryable=issue.retryable,
+                        )
+                        for issue in response.review.issues
+                    ],
+                    summary=response.review.summary,
+                    model=response.review.model,
+                    strategy=response.review.strategy,
+                )
+                if response.review is not None
+                else None
+            ),
         )
 
     @app.post("/v1/agent/stream")

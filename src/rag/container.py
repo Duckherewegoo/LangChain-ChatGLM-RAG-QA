@@ -256,10 +256,9 @@ class Container:
         if self._reviewer is None:
             review_cfg = self._settings.agent.review
             use_llm = review_cfg.use_llm
-            # 已知取舍（P1-5）：审核模型不走 FallbackExecutor。primary 不可用
-            # 时审核直接降级为规则审核（reviewer.py 的 except 分支），而规则
-            # 审核无法检查越权披露等语义问题。生成链路有 fallback，审核链路
-            # 没有——这是已知的不对称；修复需让 AnswerReviewer 接受 executor。
+            # 已知取舍（P1-5）：审核模型不走 FallbackExecutor。primary 不可用时
+            # 审核直接降级为规则审核（reviewer.py 的 except 分支），而规则审核无法检查越权披露等语义问题。生成链路有 fallback，审核链路没有——这是已知的不对称；修复需让 AnswerReviewer 接受 executor。
+            # 注：agent_runner 与 agent_orchestrator 共享本实例，此取舍对两条路径同时生效。
             model = self.model_router().route("chat").primary if use_llm else None
             self._reviewer = AnswerReviewer(
                 model=model,
@@ -277,10 +276,12 @@ class Container:
     def agent_runner(self) -> AgentRunner:
         """返回 LangGraph 智能体运行时。
 
-        注意（P0-2）：本路径无审核节点——finalize 直接出答案。
-        与 agent_orchestrator()（无 LangGraph、有审核）是两套独立实现，
-        对外叙事需明确"两个端点、两种模式"。
+        路径能力：LangGraph 图式 ReAct + 工具调用 + review 条件节点。
+        与 agent_orchestrator()（手写流水线、无 LangGraph）共享
+        AnswerReviewer / Guardrails / ToolRegistry，编排层分开是延迟预算
+        不同的取舍：图路径为工具循环设计预算，简单问答走 orchestrator 更轻。
         """
+
         if self._agent_runner is None:
             self._agent_runner = create_agent_runner(
                 executor=self.model_executor(),
@@ -288,6 +289,7 @@ class Container:
                 tool_registry=self.tool_registry(),
                 agent_settings=self._settings.agent,
                 guardrails_settings=self._settings.guardrails,
+                reviewer=self.reviewer(),
             )
         return self._agent_runner
 
@@ -295,8 +297,10 @@ class Container:
         """返回手写多角色编排器（含审核）。
 
         注意（P0-2）：本路径无 LangGraph 图，是 retrieve→reason→review
-        手写循环。与 agent_runner()（有 LangGraph、无审核）是两套独立实现。
-        """
+        手写循环。与 agent_runner()（有 LangGraph、有审核）是两套独立编排，
+        共享 AnswerReviewer / Guardrails / ToolRegistry。
+        """        
+
         if self._orchestrator is None:
             self._orchestrator = AgentOrchestrator(
                 executor=self.model_executor(),

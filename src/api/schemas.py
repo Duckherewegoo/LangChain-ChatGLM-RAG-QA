@@ -97,6 +97,25 @@ class AgentToolCallView(BaseModel):
     arguments: dict[str, typing.Any] = Field(default_factory=dict)
     error: str | None = None
 
+class ReviewIssueView(BaseModel):
+    """单条审核问题的 API 表示。"""
+
+    code: str
+    severity: str
+    message: str = ""
+    suggestion: str = ""
+    retryable: bool = True
+
+
+class ReviewReportView(BaseModel):
+    """审核结论的 API 表示。"""
+
+    approved: bool
+    issues: list[ReviewIssueView] = Field(default_factory=list)
+    summary: str = ""
+    model: str | None = None
+    strategy: str = "rule"
+
 
 class AgentResponseBody(BaseModel):
     """Agent 执行响应。"""
@@ -111,6 +130,9 @@ class AgentResponseBody(BaseModel):
     documents: list[RetrievedDocumentView] = Field(default_factory=list)
     attempted_models: list[str] = Field(default_factory=list)
     fallback_used: bool = False
+    review_status: str = "not_applicable"
+    review_rounds: int = 0
+    review: ReviewReportView | None = None
 
 
 class IngestResponseBody(BaseModel):
@@ -177,4 +199,6 @@ __all__ = [
     "IngestResponseBody",
     "MessageResponseBody",
     "RetrievedDocumentView",
+    "ReviewIssueView",
+    "ReviewReportView",
 ]

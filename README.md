@@ -58,23 +58,30 @@
 
 ## 能力矩阵
 
-项目提供三条产品路径，能力各有取舍。**没有任何一条路径同时具备多角色审核 / LangGraph / 工具调用**——这是演进中的设计取舍，不是缺陷。
+项目提供三条产品路径，能力各有取舍。**`/v1/agent/stream` 同时具备
+LangGraph / 工具调用 / 答案审核；`/v1/agent` 具备多角色黑板协作与审核重试。
+没有任何一条路径同时具备多角色黑板 + LangGraph + 工具调用**——这是
+演进中的设计取舍，不是缺陷。
 
 | 能力 | `/v1/answer` | `/v1/agent` | `/v1/agent/stream` |
 |---|---|---|---|
 | 检索 + 生成 | ✅ | ✅ | ✅ |
-| 多角色审核 | ❌ | **✅** | ❌ |
+| 答案审核（ReviewReport） | ❌ | **✅** | **✅** |
+| 审核不通过重试 | ❌ | **✅** | **✅** |
+| 多角色黑板编排（Retriever / Reasoner / Reviewer） | ❌ | **✅** | ❌ |
 | LangGraph 状态机 | ❌ | ❌ | **✅** |
 | 工具调用（含 MCP） | ❌ | ❌ | **✅** |
-| 引用完整性（chunk_id） | ✅ | ⚠️ | ❌ |
-| 审计轨迹 | ❌ | ✅ | ⚠️ 部分 |
+| 引用编号校验（`[n]` 越界） | ❌ | **✅**（规则审核） | **✅**（规则审核） |
+| 引用完整性（chunk_id） | ✅ | ✅ | ✅ |
+| 审计轨迹 | ❌ | ✅ | ⚠️ 部分（SSE 不含完整 report） |
 | Fallback | ✅ | ✅ | ✅ |
 
 - `/v1/answer`：追求简单快，单轮检索 + 生成，无审核
-- `/v1/agent`：追求审核可靠，多角色协作 + 审核重试，无 LangGraph
-- `/v1/agent/stream`：追求 Agent 能力，LangGraph + 工具调用，无审核
-
-未来计划把审核节点接入 LangGraph 图，统一到一条路径。
+- `/v1/agent`：追求多角色协作与审核可靠，手写 retrieve → reason → review
+  循环 + 黑板通信，无 LangGraph
+- `/v1/agent/stream`：追求 Agent 能力，LangGraph 图式 ReAct + 工具调用
+  + review 条件节点，审核不通过时携带反馈回到 reason 重试；流式输出，
+  完整 ReviewReport 需 trail（见已知限制）
 
 ---
 
@@ -435,7 +442,7 @@ AI 写每个函数都正确，但组合起来错。典型案例（均已修复�
 AI 写注释时倾向"描述意图"，实现时可能没跟上。至少 6 处 docstring 描述的断言与实现不符：
 
 - `QueryRewrite.changed()` docstring 说"未产生扩展时视为未改变"，实现却 `return self.method != "identity"`；
-- `reviewer` docstring 说"解析失败降级规则审核"，实现却不降级；
+- (fixed)`reviewer` docstring 说"解析失败降级规则审核"，实现却不降级；
 - `collection_policy._safe` 注释说"截断保留唯一后缀"，实现却 off-by-one 输出 64 字符。
 
 **审查方法**：每个 docstring 都是一条断言。读代码时对照 docstring，不一致就是 bug（或注释要改）。
@@ -463,7 +470,11 @@ AI 写 schema 时倾向"把可能用到的都写上"，handler 实现时只接�
 
 ### 架构演进中
 
-三条产品路径能力不齐（见[能力矩阵](#能力矩阵)）。没有任何一条路径同时具备多角色审核 / LangGraph / 工具调用。未来计划把审核节点接入 LangGraph 图，统一到一条路径。
+三条产品路径能力不齐（见[能力矩阵](#能力矩阵)）。`/v1/agent/stream` 已接入
+review 条件节点，但图路径的审核是单 Reviewer 调用，不是 orchestrator 的
+黑板多角色协作；两条路径共享 `AnswerReviewer` 与 `Guardrails`，编排层分开
+是延迟预算不同的取舍。`/v1/agent/stream` 的完整 `ReviewReport` 当前不可通过
+trail 查询（SSE 只暴露 `stopped_reason`），属于 P1-4 已知缺口。
 
 ### 能力未完成
 
