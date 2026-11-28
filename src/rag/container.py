@@ -200,21 +200,46 @@ class Container:
         """确保关键词索引已构建，返回共享实例；未启用时返回 None。
 
         单一构造点：_build_keyword_strategy（查询侧）与 ingest_pipeline
-        （写入/删除侧）都必须经此获取索引，否则会出现"写入 A、查询 B"
-        的两份实例，P0-5 表现为"修了但没生效"。
+        （写入/删除侧）都必须经此获取索引，否则会出现"写入 A、查询 B的两份实例，P0-5 表现为"修了但没生效"。
+
+        首次构造时从 vector_store 全量回填：进程重启后内存索引为空，
+        不回填会导致重启到下次 ingest 之间 keyword 分支返回空。
+        回填失败降级为空索引，不阻塞检索。
         """
         if not self._settings.retrieval.keyword.enabled:
             return None
         if self._keyword_index is None:
             from rag.strategies import InMemoryBM25Index
 
-            self._keyword_index = InMemoryBM25Index()
-            # 说明（P0-5 已知边界）：内存索引不持久化，进程重启后为空；
-            # 已有向量数据不会自动回填关键词索引。混合检索在重启后到下一次
-            # ingest 之前，keyword 分支仍会返回空。长期方案是启动时从
-            # vector_store 全量回填（BM25 需原文），或引入后台对账任务。
-            logger.info("关键词索引已初始化（内存态，不持久化）")
+            index = InMemoryBM25Index()
+            self._backfill_keyword_index(index)
+            self._keyword_index = index
         return self._keyword_index
+
+    def _backfill_keyword_index(self, index: InMemoryBM25Index) -> None:
+        """从 vector_store 全量回填关键词索引。
+
+        只在首次构造索引时调用一次。之后的新数据由 ingest_pipeline 同步写入。
+        回填是全量拉取，大库场景内存压力大；个人项目量级可接受，
+        生产环境应改为后台对账任务。
+        """
+        try:
+            store = self.vector_store()
+            total = store.count()
+            if total == 0:
+                logger.info("关键词索引初始化（空库，无需回填）")
+                return
+
+            records = store.list_all()
+            documents = IngestPipeline._to_keyword_documents(records)
+            if documents:
+                index.add(documents)
+            logger.info("关键词索引已回填 | source_count=%d", len(documents))
+        except Exception as exc:
+            logger.warning(
+                "关键词索引回填失败，keyword 分支将返回空直到下次 ingest | error=%s",
+            exc,
+            )
 
     def _build_keyword_strategy(self) -> RetrievalStrategy | None:
         index = self._ensure_keyword_index()
@@ -266,7 +291,10 @@ class Container:
 
     def tool_registry(self) -> ToolRegistry:
         if self._tool_registry is None:
-            self._tool_registry = create_rag_tool_registry(self.rag_service())
+            self._tool_registry = create_rag_tool_registry(
+                self.rag_service(),
+                allowed_tools=self._settings.agent.allowed_tools,
+            )
         return self._tool_registry
 
     # ---- Agent 层 ----------------------------------------------------------
@@ -475,7 +503,6 @@ def _legacy_router_settings(settings: AppSettings) -> typing.Any:
                 temperature=settings.model_chat.temperature,
                 max_tokens=settings.model_chat.max_tokens,
                 timeout_seconds=settings.model_chat.timeout_seconds,
-                max_retries=settings.model_chat.max_retries,
                 capabilities=ModelCapabilitySettings(
                     # 注意（M1）：此处假定旧版 chat 模型支持 tool calling。
                     # 若实际模型不支持，agent.py 的 registry.list_tools() 会在

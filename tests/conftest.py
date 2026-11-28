@@ -133,14 +133,21 @@ class FakeVectorStore:
             items = [item for item in items if item.record.source in allowed_sources]
         return items[:top_k]
 
+    def list_all(self) -> list[VectorRecord]:
+        return [
+            VectorRecord(**{k: v for k, v in data.items() if k != "text"}, text=data["text"])
+            for data, _ in self._records.values()
+        ]
+
     def delete_by_document(self, document_id: str, tenant_id: str = "default") -> int:
         target = [chunk_id for chunk_id, (data, _) in self._records.items() if data["document_id"] == document_id]
         for chunk_id in target:
             del self._records[chunk_id]
         return len(target)
 
-    def count(self, tenant_id: str = "default") -> int:
-        return sum(1 for _, (data, _) in self._records.items() if data["tenant_id"] == tenant_id)
+    def count(self) -> int:
+        """全集合计数；与 ChromaVectorStore.count() 语义一致，不支持按租户。"""
+        return len(self._records)
 
     def dimension(self) -> int | None:
         return self._dimension

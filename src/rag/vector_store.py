@@ -65,6 +65,15 @@ class VectorStore(abc.ABC):
         ...
 
     @abc.abstractmethod
+    def list_all(self) -> list[VectorRecord]:
+        """返回全集合的所有记录，用于索引回填等离线场景。
+    
+        不做租户过滤：调用方按需自行过滤。大库场景下本方法会一次性
+        拉取全部记录，只应在启动期或索引重建时调用。
+        """
+        ...
+
+    @abc.abstractmethod
     def delete_by_document(self, document_id: str, tenant_id: str = "default") -> int:
         """删除属于某文档的所有块。"""
         ...
@@ -193,6 +202,21 @@ class ChromaVectorStore(VectorStore):
             self._known_dimension = dimension
             self._persist_dimension(dimension)
         return len(ids)
+
+    def list_all(self) -> list[VectorRecord]:
+        """返回全集合的所有记录。用于 BM25 索引回填。"""
+        collection = self._get_collection()
+        response = collection.get()
+        ids = response.get("ids") or []
+        documents = response.get("documents") or []
+        metadatas = response.get("metadatas") or []
+
+        records: list[VectorRecord] = []
+        for index, identifier in enumerate(ids):
+            metadata = metadatas[index] if index < len(metadatas) and metadatas[index] else {}
+            text = documents[index] if index < len(documents) else ""
+            records.append(self._deserialize_record(identifier, metadata, text))
+        return records
 
     def _assert_dimension_compatibility(self, dimension: int) -> None:
         if self._known_dimension is not None and self._known_dimension != dimension:

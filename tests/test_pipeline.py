@@ -74,7 +74,10 @@ def test_ingest_pipeline_persists_chunks(tmp_path, fake_embedder, fake_vector_st
     )
     stats = pipeline.ingest_path(str(tmp_path), tenant_id="t1", embedder=fake_embedder)
     assert stats.chunks_stored >= 1
-    assert fake_vector_store.count("t1") == stats.chunks_stored
+
+    records = fake_vector_store.list_all()
+    assert len(records) == stats.chunks_stored
+    assert all(record.tenant_id == "t1" for record in records)
 
 
 # ---------------------------------------------------------------------------
