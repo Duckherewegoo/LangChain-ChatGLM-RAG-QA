@@ -12,15 +12,20 @@ import typing
 
 # 键名子串匹配；误伤 max_tokens / token_count 等可接受（宁多脱敏）。
 SENSITIVE_HINTS = (
-    "api_key", "apikey", "api-key", "token",
-    "secret", "password", "passwd", "authorization",
-    "credential", "bearer",
+    "api_key",
+    "apikey",
+    "api-key",
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "authorization",
+    "credential",
+    "bearer",
 )
 
 # 值正则：匹配常见密钥格式（如 sk-xxx、Bearer xxx）
-SECRET_VALUE_PATTERN = re.compile(
-    r"(sk-[A-Za-z0-9]{8,}|Bearer\s+[A-Za-z0-9._\-]{8,})"
-)
+SECRET_VALUE_PATTERN = re.compile(r"(sk-[A-Za-z0-9]{8,}|Bearer\s+[A-Za-z0-9._\-]{8,})")
 
 
 def redact_details(payload: typing.Any) -> dict[str, typing.Any]:

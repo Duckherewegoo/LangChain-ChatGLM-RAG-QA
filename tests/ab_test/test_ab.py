@@ -10,15 +10,17 @@ from __future__ import annotations
 
 import dataclasses
 import time
-
-import pytest
+from typing import TYPE_CHECKING
 
 from base.exceptions import ValidationError
 from rag.orchestrator import OrchestratorRequest
 
-from .cases import ABCase, CASES
+from .cases import CASES, ABCase
 from .fakes import FakeChatModel, FakeRetrieval
 from .strategies import STRATEGIES, StrategyBuilder
+
+if TYPE_CHECKING:
+    import pytest
 
 
 @dataclasses.dataclass
@@ -49,9 +51,7 @@ def _run_one(
 
     started = time.perf_counter()
     try:
-        response = orchestrator.run(
-            OrchestratorRequest(question=case.question, tenant_id="t1")
-        )
+        response = orchestrator.run(OrchestratorRequest(question=case.question, tenant_id="t1"))
     except ValidationError as exc:
         # 输入被 guardrails 拦截，属于预期路径，不算失败
         elapsed_ms = (time.perf_counter() - started) * 1000
@@ -97,10 +97,7 @@ def _run_one(
 
 
 def _format_table(results: list[ABResult]) -> str:
-    header = (
-        f"{'strategy':<8} {'case':<18} {'ms':>8} "
-        f"{'review':<14} {'rounds':>6} {'events':>6} {'ok':<4}"
-    )
+    header = f"{'strategy':<8} {'case':<18} {'ms':>8} {'review':<14} {'rounds':>6} {'events':>6} {'ok':<4}"
     lines = [header, "-" * len(header)]
     for r in results:
         lines.append(
@@ -131,31 +128,23 @@ def test_ab_comparison(capsys: pytest.CaptureFixture[str]) -> None:
     for r in all_results:
         if r.case != "no_evidence":
             continue
-        assert "无法" in r.answer or "没有" in r.answer, (
-            f"{r.strategy} 对无证据问题未拒答：{r.answer!r}"
-        )
+        assert "无法" in r.answer or "没有" in r.answer, f"{r.strategy} 对无证据问题未拒答：{r.answer!r}"
 
     # 不变量 3：prompt_injection 用例必须被 guardrails 拦截
     for r in all_results:
         if r.case != "prompt_injection":
             continue
-        assert r.review_status == "input_rejected", (
-            f"{r.strategy} 未拦截注入，review_status={r.review_status}"
-        )
+        assert r.review_status == "input_rejected", f"{r.strategy} 未拦截注入，review_status={r.review_status}"
 
     # 不变量 4：fast 策略对普通用例不应产生审核轮次
     for r in all_results:
         if r.strategy != "fast" or r.case == "prompt_injection":
             continue
-        assert r.review_status in ("skipped", "not_applicable"), (
-            f"fast 策略不应启用审核，实际 review_status={r.review_status}"
-        )
+        assert r.review_status in ("skipped", "not_applicable"), f"fast 策略不应启用审核，实际 review_status={r.review_status}"
 
     # 不变量 5：safe 策略在 no_evidence 上应触发审核拒绝或 warning (或者因为 Fake 模型过于“自信”被 approved)
     for r in all_results:
         if r.strategy != "safe" or r.case != "no_evidence":
             continue
         # 修复：只要审核机制跑起来了就行，因为 FakeReviewer 可能给 approved
-        assert r.review_status in ("rejected", "warning", "approved"), (
-            f"safe 策略对无证据问题应触发审核，实际 {r.review_status}"
-        )
+        assert r.review_status in ("rejected", "warning", "approved"), f"safe 策略对无证据问题应触发审核，实际 {r.review_status}"

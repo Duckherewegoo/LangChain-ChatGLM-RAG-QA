@@ -52,9 +52,7 @@ class _FakeModel:
     async def ainvoke(self, request: ChatRequest) -> ChatResponse:
         return self.invoke(request)
 
-    def bind_tools(
-        self, tools: typing.Sequence[dict[str, typing.Any]]
-    ) -> "_FakeModel":
+    def bind_tools(self, tools: typing.Sequence[dict[str, typing.Any]]) -> _FakeModel:
         return self
 
 
@@ -72,9 +70,7 @@ class _FakeReviewer(AnswerReviewer):
         answer: str,
         evidence: typing.Sequence[dict[str, typing.Any]],
     ) -> ReviewReport:
-        return ReviewReport(
-            approved=True, issues=[], summary="approved", strategy="fake"
-        )
+        return ReviewReport(approved=True, issues=[], summary="approved", strategy="fake")
 
 
 class _FakeRetrieval:
@@ -100,9 +96,7 @@ class _FakeRetrieval:
                 tenant_id=tenant_id,
             )
         ]
-        return RetrievedContext(
-            query=query, documents=documents, search_type="vector"
-        )
+        return RetrievedContext(query=query, documents=documents, search_type="vector")
 
 
 def _build_orchestrator(
@@ -117,17 +111,13 @@ def _build_orchestrator(
     用参数化替代"直接改 orchestrator._agent_settings"的私有属性写法。
     """
     m = model or _FakeModel()
-    executor = FallbackExecutor(
-        primary=m, secondaries=[], max_attempts_per_provider=1
-    )
+    executor = FallbackExecutor(primary=m, secondaries=[], max_attempts_per_provider=1)
     return AgentOrchestrator(
         executor=executor,
         retrieval=retrieval or _FakeRetrieval(),  # type: ignore[arg-type]
         reviewer=reviewer or _FakeReviewer(),  # type: ignore[arg-type]
         registry=ToolRegistry(),
-        agent_settings=AgentSettings(
-            review=ReviewSettings(enabled=review_enabled, use_llm=False)
-        ),
+        agent_settings=AgentSettings(review=ReviewSettings(enabled=review_enabled, use_llm=False)),
         guardrails_settings=GuardrailsSettings(),
     )
 
@@ -135,9 +125,7 @@ def _build_orchestrator(
 def test_orchestrator_runs_retrieve_reason_review() -> None:
     """完整流水线：检索 -> 推理 -> 审核 -> 输出。"""
     orchestrator = _build_orchestrator()
-    response = orchestrator.run(
-        OrchestratorRequest(question="如何申请年假？", tenant_id="tenant-a")
-    )
+    response = orchestrator.run(OrchestratorRequest(question="如何申请年假？", tenant_id="tenant-a"))
 
     assert response.answer
     assert response.review_status == "approved"
@@ -157,9 +145,7 @@ def test_orchestrator_runs_retrieve_reason_review() -> None:
 def test_orchestrator_review_disabled_skips_review() -> None:
     """审核禁用时仍然产出答案，但审核策略标记为 disabled。"""
     orchestrator = _build_orchestrator(review_enabled=False)
-    response = orchestrator.run(
-        OrchestratorRequest(question="年假几天？", tenant_id="tenant-a")
-    )
+    response = orchestrator.run(OrchestratorRequest(question="年假几天？", tenant_id="tenant-a"))
 
     assert response.answer
     assert response.review is not None
@@ -172,9 +158,7 @@ def test_orchestrator_rejects_empty_question() -> None:
     """空问题在 guardrails 层被拦截。"""
     orchestrator = _build_orchestrator()
     with pytest.raises(ValidationError):
-        orchestrator.run(
-            OrchestratorRequest(question="   ", tenant_id="tenant-a")
-        )
+        orchestrator.run(OrchestratorRequest(question="   ", tenant_id="tenant-a"))
 
 
 def test_orchestrator_returns_safe_refusal_when_no_evidence() -> None:
@@ -186,14 +170,10 @@ def test_orchestrator_returns_safe_refusal_when_no_evidence() -> None:
             query: str,
             **_: typing.Any,
         ) -> RetrievedContext:
-            return RetrievedContext(
-                query=query, documents=[], search_type="vector"
-            )
+            return RetrievedContext(query=query, documents=[], search_type="vector")
 
     orchestrator = _build_orchestrator(retrieval=_EmptyRetrieval())
-    response = orchestrator.run(
-        OrchestratorRequest(question="机密问题", tenant_id="tenant-a")
-    )
+    response = orchestrator.run(OrchestratorRequest(question="机密问题", tenant_id="tenant-a"))
 
     assert response.answer
     # 安全拒答文案必须包含"没有"或"无法"其中之一

@@ -23,6 +23,7 @@ def main() -> int:
 
     try:
         from dotenv import load_dotenv
+
         load_dotenv()
     except ImportError:
         pass
@@ -34,9 +35,7 @@ def main() -> int:
         return 2
 
     # 先配置可观测性，后续所有错误都能进入统一的日志管道
-    configure_observability(
-        settings.log_level, settings.observability.metrics_enabled
-    )
+    configure_observability(settings.log_level, settings.observability.metrics_enabled)
 
     try:
         from api.server import create_app

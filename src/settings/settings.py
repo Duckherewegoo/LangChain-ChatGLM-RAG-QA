@@ -17,10 +17,11 @@ import yaml
 from pydantic import BaseModel, Field, ValidationError
 
 from base.exceptions import ConfigurationError
-from model.routing_types import ModelEmbeddingSettings, ModelRouterSettings
 from base.observability import get_logger
+from model.routing_types import ModelEmbeddingSettings, ModelRouterSettings
 
 logger = get_logger(__name__)
+
 
 class ModelChatSettings(BaseModel):
     """单个 LLM 端点的配置。"""
@@ -88,10 +89,10 @@ class RetrievalSettings(BaseModel):
     score_threshold: float = Field(default=0.0, ge=0.0, le=1.0)
     hybrid_weight: float = Field(default=0.5, ge=0.0, le=1.0)
     query_rewrite: str = Field(default="expansion", description="identity | expansion | llm")
-    rerank: RerankSettings = Field(default_factory=lambda: RerankSettings())
-    keyword: KeywordSettings = Field(default_factory=lambda: KeywordSettings())
-    fusion: FusionSettings = Field(default_factory=lambda: FusionSettings())
-    vector_store: VectorStoreSettings = Field(default_factory=lambda: VectorStoreSettings())
+    rerank: RerankSettings = Field(default_factory=RerankSettings)
+    keyword: KeywordSettings = Field(default_factory=KeywordSettings)
+    fusion: FusionSettings = Field(default_factory=FusionSettings)
+    vector_store: VectorStoreSettings = Field(default_factory=VectorStoreSettings)
 
 
 class IngestSettings(BaseModel):
@@ -101,9 +102,7 @@ class IngestSettings(BaseModel):
     chunk_overlap: int = Field(default=64, ge=0)
     min_characters: int = Field(default=50, ge=1)
     batch_size: int = Field(default=32, ge=1)
-    supported_extensions: list[str] = Field(
-        default_factory=lambda: ["txt", "md", "json", "pdf", "docx"]
-    )
+    supported_extensions: list[str] = Field(default_factory=lambda: ["txt", "md", "json", "pdf", "docx"])
 
 
 class ReviewSettings(BaseModel):
@@ -122,7 +121,7 @@ class AgentSettings(BaseModel):
     max_iterations: int = Field(default=8, ge=1)
     max_tool_calls: int = Field(default=16, ge=1)
     timeout_seconds: float = Field(default=60.0, ge=0)
-    review: ReviewSettings = Field(default_factory=lambda: ReviewSettings())
+    review: ReviewSettings = Field(default_factory=ReviewSettings)
 
 
 class GuardrailsSettings(BaseModel):
@@ -134,9 +133,7 @@ class GuardrailsSettings(BaseModel):
 
     max_question_length: int = Field(default=2000, ge=1)
     max_answer_length: int = Field(default=8000, ge=1)
-    prompt_injection_action: str = Field(
-        default="reject", description="reject | log | sanitize"
-    )
+    prompt_injection_action: str = Field(default="reject", description="reject | log | sanitize")
 
 
 class ObservabilitySettings(BaseModel):
@@ -169,20 +166,16 @@ class AppSettings(BaseModel):
     )
     log_level: str = Field(default="INFO", description="DEBUG | INFO | WARNING | ERROR")
 
-    model_chat: ModelChatSettings = Field(default_factory=lambda: ModelChatSettings())
-    model_embedding: ModelEmbeddingSettings = Field(
-        default_factory=lambda: ModelEmbeddingSettings()
-    )
-    model_router: ModelRouterSettings = Field(default_factory=lambda: ModelRouterSettings())
+    model_chat: ModelChatSettings = Field(default_factory=ModelChatSettings)
+    model_embedding: ModelEmbeddingSettings = Field(default_factory=ModelEmbeddingSettings)
+    model_router: ModelRouterSettings = Field(default_factory=ModelRouterSettings)
 
-    retrieval: RetrievalSettings = Field(default_factory=lambda: RetrievalSettings())
-    ingest: IngestSettings = Field(default_factory=lambda: IngestSettings())
-    agent: AgentSettings = Field(default_factory=lambda: AgentSettings())
-    guardrails: GuardrailsSettings = Field(default_factory=lambda: GuardrailsSettings())
-    observability: ObservabilitySettings = Field(
-        default_factory=lambda: ObservabilitySettings()
-    )
-    api: ApiSettings = Field(default_factory=lambda: ApiSettings())
+    retrieval: RetrievalSettings = Field(default_factory=RetrievalSettings)
+    ingest: IngestSettings = Field(default_factory=IngestSettings)
+    agent: AgentSettings = Field(default_factory=AgentSettings)
+    guardrails: GuardrailsSettings = Field(default_factory=GuardrailsSettings)
+    observability: ObservabilitySettings = Field(default_factory=ObservabilitySettings)
+    api: ApiSettings = Field(default_factory=ApiSettings)
 
 
 def load_settings(
@@ -265,9 +258,7 @@ def _load_yaml_safely(path: Path) -> dict[str, typing.Any]:
         raise ConfigurationError(f"YAML 文件读取失败 | path={path} | error={exc}") from exc
 
     if not isinstance(document, dict):
-        raise ConfigurationError(
-            f"YAML 顶层必须是映射（dict），实际为 {type(document).__name__} | path={path}"
-        )
+        raise ConfigurationError(f"YAML 顶层必须是映射（dict），实际为 {type(document).__name__} | path={path}")
     return document
 
 
@@ -343,17 +334,17 @@ def _normalize_env_config(env: typing.Mapping[str, str]) -> dict[str, typing.Any
 
         # 2. 处理 MODEL_CHAT_
         elif key.startswith("MODEL_CHAT_"):
-            field = key[len("MODEL_CHAT_"):].lower()
+            field = key[len("MODEL_CHAT_") :].lower()
             _set_nested(["model_chat", field], _coerce_env_value(val))
 
         # 3. 处理 MODEL_EMBED_
         elif key.startswith("MODEL_EMBED_"):
-            field = key[len("MODEL_EMBED_"):].lower()
+            field = key[len("MODEL_EMBED_") :].lower()
             _set_nested(["model_embedding", field], _coerce_env_value(val))
 
         # 4. 处理 RETRIEVAL_
         elif key.startswith("RETRIEVAL_"):
-            field = key[len("RETRIEVAL_"):].lower()
+            field = key[len("RETRIEVAL_") :].lower()
             # 处理嵌套，如 RETRIEVAL_RERANK_ENABLED -> retrieval.rerank.enabled
             if field.startswith("rerank_"):
                 _set_nested(["retrieval", "rerank", field[7:]], _coerce_env_value(val))
@@ -368,7 +359,7 @@ def _normalize_env_config(env: typing.Mapping[str, str]) -> dict[str, typing.Any
 
         # 5. 处理 AGENT_
         elif key.startswith("AGENT_"):
-            field = key[len("AGENT_"):].lower()
+            field = key[len("AGENT_") :].lower()
             if field == "allowed_tools":
                 # 特殊处理：把逗号分隔字符串转为列表
                 _set_nested(["agent", field], [s.strip() for s in val.split(",") if s.strip()])
@@ -377,7 +368,7 @@ def _normalize_env_config(env: typing.Mapping[str, str]) -> dict[str, typing.Any
 
         # 6. 处理 SECURITY_ -> guardrails
         elif key.startswith("SECURITY_"):
-            field = key[len("SECURITY_"):].lower()
+            field = key[len("SECURITY_") :].lower()
             _set_nested(["guardrails", field], _coerce_env_value(val))
 
     return result
@@ -395,7 +386,7 @@ def _apply_environment(env: typing.Mapping[str, str]) -> dict[str, typing.Any]:
     for key, raw in env.items():
         if not key.startswith(prefix):
             continue
-        parts = key[len(prefix):].lower().split("__")
+        parts = key[len(prefix) :].lower().split("__")
         if not parts[0]:
             continue
         cursor: dict[str, typing.Any] = result
@@ -430,9 +421,7 @@ def _coerce_env_value(value: str) -> typing.Any:
     return value
 
 
-def _deep_merge(
-    base: dict[str, typing.Any], *overrides: dict[str, typing.Any]
-) -> dict[str, typing.Any]:
+def _deep_merge(base: dict[str, typing.Any], *overrides: dict[str, typing.Any]) -> dict[str, typing.Any]:
     """递归合并且不修改 base；嵌套字典会逐层合并，非字典值直接覆盖。"""
     result = dict(base)
     for override in overrides:

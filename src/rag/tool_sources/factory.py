@@ -32,7 +32,4 @@ def create_tool_source(config: dict[str, typing.Any]) -> ToolSource:
             name=config.get("name"),
             timeout_seconds=config.get("timeout_seconds", 30.0),
         )
-    raise ConfigurationError(
-        f"未知的工具来源类型: {source_type!r}。"
-        "支持的类型为 'local' 和 'mcp'。"
-    )
+    raise ConfigurationError(f"未知的工具来源类型: {source_type!r}。支持的类型为 'local' 和 'mcp'。")

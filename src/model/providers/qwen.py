@@ -28,13 +28,10 @@ class QwenCompatibleChatModel(OpenAICompatibleChatModel):
 
     name = "qwen"
 
-    def __init__(self, settings: "ModelChatSettings") -> None:
+    def __init__(self, settings: ModelChatSettings) -> None:
         # 1. 防御性校验：Fail Fast
         if not settings.api_key:
-            raise ModelConfigurationError(
-                "Qwen 提供者缺少必要的 API Key 配置。",
-                details={"provider": self.name}
-            )
+            raise ModelConfigurationError("Qwen 提供者缺少必要的 API Key 配置。", details={"provider": self.name})
 
         # 2. 补充默认配置
         updates = {}
@@ -62,7 +59,7 @@ class QwenNativeChatModel:
     name = "qwen_native"
     model_name = "qwen-native-placeholder"
 
-    def __init__(self, settings: "ModelChatSettings") -> None:
+    def __init__(self, settings: ModelChatSettings) -> None:
         # 统一抛出配置错误，以便上层 health 检查能正确归类
         raise ModelConfigurationError(
             "原生 Qwen/DashScope 适配器尚未实现。请使用 'qwen' 提供者以调用 OpenAI 兼容端点。",

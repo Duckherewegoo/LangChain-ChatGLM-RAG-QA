@@ -16,6 +16,7 @@
 """
 
 from __future__ import annotations
+
 import asyncio
 import typing
 import uuid
@@ -220,9 +221,7 @@ def create_app(container: Container | None = None) -> FastAPI:
                 status_code=503,
                 media_type="text/plain",
             )
-        return PlainTextResponse(
-            payload.decode("utf-8"), media_type="text/plain; version=0.0.4"
-        )
+        return PlainTextResponse(payload.decode("utf-8"), media_type="text/plain; version=0.0.4")
 
     # ---- 回答端点 ----------------------------------------------------------
 
@@ -237,10 +236,7 @@ def create_app(container: Container | None = None) -> FastAPI:
             answer=result.answer,
             query=result.query,
             citations=[_citation_view(c) for c in result.citations],
-            documents=[
-                RetrievedDocumentView(**d.model_dump())
-                for d in result.context.documents
-            ],
+            documents=[RetrievedDocumentView(**d.model_dump()) for d in result.context.documents],
             context_used=result.context_used,
             model=result.model,
             tokens=result.tokens,
@@ -259,9 +255,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         dependencies.guardrails().check_question(question)
         service = dependencies.rag_service()
         # top_k 未指定时用 settings 默认，避免与 RetrievalSettings.top_k 漂移
-        effective_top_k = (
-            top_k if top_k is not None else dependencies.settings.retrieval.top_k
-        )
+        effective_top_k = top_k if top_k is not None else dependencies.settings.retrieval.top_k
         result = service.retrieve_only(
             AnswerRequest(
                 question=question,
@@ -273,9 +267,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         return AnswerResponseBody(
             answer="",
             query=question,
-            documents=[
-                RetrievedDocumentView(**d.model_dump()) for d in result.documents
-            ],
+            documents=[RetrievedDocumentView(**d.model_dump()) for d in result.documents],
             context_used=not result.is_empty(),
             request_id=request_id() or None,
         )
@@ -286,9 +278,7 @@ def create_app(container: Container | None = None) -> FastAPI:
     async def run_agent(body: AgentRequestBody) -> AgentResponseBody:
         dependencies.guardrails().check_question(body.question)
         runtime_request = _to_agent_request(body)
-        response = await _run_via_orchestrator(
-            dependencies, runtime_request, body.additional_context
-        )
+        response = await _run_via_orchestrator(dependencies, runtime_request, body.additional_context)
 
         # trail_store 是 Container 的属性，不是 AgentRunner 的
         # 注（P1-4）：只有本端点写 trail_store；/v1/answer 不写。
@@ -301,15 +291,13 @@ def create_app(container: Container | None = None) -> FastAPI:
             request_id=response.request_id,
             answer=response.answer,
             citations=[_citation_view(item) for item in response.citations],
-            tool_calls=[
-                AgentToolCallView(**call.model_dump()) for call in response.tool_calls
-            ],
+            tool_calls=[AgentToolCallView(**call.model_dump()) for call in response.tool_calls],
             # 注（M6）：orchestrator 不调工具，tool_calls 恒为空；
             # attempted_models / fallback_used 也恒为默认值（见 handlers 的 TODO）。
             iterations=response.iterations,
             stopped_reason=response.stopped_reason,
             model=response.model,
-            documents=response.documents,
+            documents=[RetrievedDocumentView(**d) for d in response.documents],
             attempted_models=response.attempted_models,
             fallback_used=response.fallback_used,
             review_status=response.review_status,
@@ -368,9 +356,7 @@ def create_app(container: Container | None = None) -> FastAPI:
                 )
             except Exception as exc:
                 # P1-5：SSE 无 HTTP status，_code 被丢弃，用 error_code 替代
-                _code, envelope = map_exception(
-                    exc, request_id=runtime_request.request_id
-                )
+                _code, envelope = map_exception(exc, request_id=runtime_request.request_id)
                 yield _sse({"event": "error", **envelope.model_dump()})
 
         return StreamingResponse(event_stream(), media_type="text/event-stream")
@@ -381,9 +367,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         store = dependencies.trail_store
         trail = store.get(agent_request_id)
         if trail is None:
-            raise ResourceNotFoundError(
-                f"未找到请求 {agent_request_id!r} 的审计轨迹。"
-            )
+            raise ResourceNotFoundError(f"未找到请求 {agent_request_id!r} 的审计轨迹。")
         return PlainTextResponse(trail.to_jsonl(), media_type="application/x-ndjson")
 
     # ---- 摄入与文档管理 ---------------------------------------------------
@@ -413,14 +397,10 @@ def create_app(container: Container | None = None) -> FastAPI:
         )
 
     @app.delete("/v1/documents/{document_id}", response_model=MessageResponseBody)
-    async def delete_document(
-        document_id: str, tenant_id: str = "default"
-    ) -> MessageResponseBody:
+    async def delete_document(document_id: str, tenant_id: str = "default") -> MessageResponseBody:
         pipeline = dependencies.ingest_pipeline()
         # P0-3 待补：无鉴权，tenant_id 由客户端填写，暴露公网前必须修。
-        removed = await asyncio.to_thread(
-            pipeline.remove_document, document_id, tenant_id
-        )
+        removed = await asyncio.to_thread(pipeline.remove_document, document_id, tenant_id)
         return MessageResponseBody(
             status="deleted",
             message=f"已删除文档 {document_id} 的 {removed} 个文本块。",

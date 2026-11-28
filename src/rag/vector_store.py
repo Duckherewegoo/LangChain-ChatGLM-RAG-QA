@@ -24,6 +24,7 @@ _REGISTRY: dict[str, type[VectorStore]] = {}
 
 class VectorRecord(BaseModel):
     """准备持久化的文档块及其元数据。"""
+
     document_id: str
     chunk_id: str
     text: str
@@ -38,6 +39,7 @@ class VectorRecord(BaseModel):
 
 class SearchResult(BaseModel):
     """带分数的搜索结果。"""
+
     record: VectorRecord
     score: float
 
@@ -96,9 +98,7 @@ def create_vector_store(store_type: str, **options: typing.Any) -> VectorStore:
     """按注册的类型名称创建向量存储。"""
     implementation = _REGISTRY.get(store_type.strip().lower())
     if implementation is None:
-        raise ValueError(
-            f"不支持的向量存储类型: {store_type!r}; 可用类型={sorted(_REGISTRY)}"
-        )
+        raise ValueError(f"不支持的向量存储类型: {store_type!r}; 可用类型={sorted(_REGISTRY)}")
     return implementation(**options)
 
 
@@ -140,9 +140,7 @@ class ChromaVectorStore(VectorStore):
             # 已存在时直接获取；连接失败会向上抛出，避免被误判为"不存在"。
             # 相比 try/get + except NotFoundError，不依赖 chromadb 各版本
             # 不一致的异常类名。
-            self._collection = self._client.get_or_create_collection(
-                name=self._collection_name, metadata=metadata
-            )
+            self._collection = self._client.get_or_create_collection(name=self._collection_name, metadata=metadata)
             self._refresh_dimension()
         return self._collection
 
@@ -229,12 +227,7 @@ class ChromaVectorStore(VectorStore):
 
         # 修复：ChromaDB 对多个过滤条件必须使用 $and 包裹
         if allowed_sources:
-            where_clause = {
-                "$and": [
-                    {"tenant_id": tenant_id},
-                    {"source": {"$in": [str(item) for item in allowed_sources]}}
-                ]
-            }
+            where_clause = {"$and": [{"tenant_id": tenant_id}, {"source": {"$in": [str(item) for item in allowed_sources]}}]}
         else:
             where_clause = {"tenant_id": tenant_id}
 
@@ -269,9 +262,7 @@ class ChromaVectorStore(VectorStore):
         """
         collection = self._get_collection()
         # 修复：查条件删记录时，不应该传空 ids=[]
-        existing = collection.get(
-            where={"$and": [{"tenant_id": tenant_id}, {"document_id": document_id}]}
-        )
+        existing = collection.get(where={"$and": [{"tenant_id": tenant_id}, {"document_id": document_id}]})
         target_ids = existing.get("ids") or []
         if not target_ids:
             return 0
@@ -328,9 +319,7 @@ class ChromaVectorStore(VectorStore):
         return metadata
 
     @staticmethod
-    def _deserialize_record(
-        identifier: str, metadata: dict[str, typing.Any], text: str
-    ) -> VectorRecord:
+    def _deserialize_record(identifier: str, metadata: dict[str, typing.Any], text: str) -> VectorRecord:
         tags_raw = metadata.get("tags")
         tags = [tag for tag in str(tags_raw).split(",") if tag] if isinstance(tags_raw, str) else []
 

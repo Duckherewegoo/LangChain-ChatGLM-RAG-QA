@@ -24,12 +24,12 @@ class ZhipuChatModel(OpenAICompatibleChatModel):
 
     name = "zhipu"
 
-    def __init__(self, settings: "ModelChatSettings") -> None:
+    def __init__(self, settings: ModelChatSettings) -> None:
         normalized = self._normalize_settings(settings)
         super().__init__(normalized)
 
     @staticmethod
-    def _normalize_settings(settings: "ModelChatSettings") -> "ModelChatSettings":
+    def _normalize_settings(settings: ModelChatSettings) -> ModelChatSettings:
         """填充智谱默认端点和模型名；必要字段校验交给基类的 _assert_configured。"""
         updates: dict[str, typing.Any] = {}
         if not settings.model_name:

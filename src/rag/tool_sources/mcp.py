@@ -24,6 +24,7 @@ def _mcp_available() -> bool:
 
 class _MCPBackgroundLoop:
     """为同步环境托管的常驻 asyncio 事件循环。"""
+
     _instance: _MCPBackgroundLoop | None = None
     _lock = threading.Lock()
 
@@ -102,6 +103,7 @@ class MCPToolSource(ToolSource):
 
         async def _async_connect():
             import mcp.client.stdio as mcp_stdio
+
             stack = contextlib.AsyncExitStack()
             try:
                 read, write = await stack.enter_async_context(mcp_stdio.stdio_client(params))
@@ -173,6 +175,7 @@ class MCPToolSource(ToolSource):
 
     def close(self) -> None:
         if self._session is not None and self._exit_stack is not None:
+
             async def _cleanup():
                 try:
                     await self._exit_stack.aclose()

@@ -16,29 +16,42 @@ if typing.TYPE_CHECKING:
 
 class RetrievalStrategy(abc.ABC):
     """单一检索通道的抽象。"""
+
     name: str = "abstract"
 
     @abc.abstractmethod
     def retrieve(
-        self, query: str, *, tenant_id: str, top_k: int,
-        allowed_sources: typing.Sequence[str] | None = None, owner_id: str | None = None
-    ) -> list[Candidate]:
-        ...
+        self,
+        query: str,
+        *,
+        tenant_id: str,
+        top_k: int,
+        allowed_sources: typing.Sequence[str] | None = None,
+        owner_id: str | None = None,
+    ) -> list[Candidate]: ...
 
 
 class VectorRetrievalStrategy(RetrievalStrategy):
     """把请求委托给已有的 RetrievalPipeline，复用其授权与重排。"""
+
     name = "vector"
 
     def __init__(self, pipeline: RetrievalPipeline) -> None:
         self._pipeline = pipeline
 
     def retrieve(
-        self, query: str, *, tenant_id: str, top_k: int,
-        allowed_sources: typing.Sequence[str] | None = None, owner_id: str | None = None
+        self,
+        query: str,
+        *,
+        tenant_id: str,
+        top_k: int,
+        allowed_sources: typing.Sequence[str] | None = None,
+        owner_id: str | None = None,
     ) -> list[Candidate]:
         context = self._pipeline.retrieve(
-            query, tenant_id=tenant_id, top_k=top_k,
+            query,
+            tenant_id=tenant_id,
+            top_k=top_k,
             allowed_sources=list(allowed_sources) if allowed_sources else None,
             owner_id=owner_id,
         )
@@ -49,28 +62,35 @@ class VectorRetrievalStrategy(RetrievalStrategy):
         candidates: list[Candidate] = []
         for rank, doc in enumerate(context.documents):
             score = doc.rerank_score if doc.rerank_score is not None else doc.score
-            candidates.append(
-                Candidate(document=doc, score=score, source="vector", rank=rank)
-            )
+            candidates.append(Candidate(document=doc, score=score, source="vector", rank=rank))
         return candidates
 
 
 class KeywordRetrievalStrategy(RetrievalStrategy):
     """关键词检索：查询 BM25Index 并按最大值归一化分数。"""
+
     name = "keyword"
 
-    def __init__(self, index: "BM25Index", *, tokenizer: typing.Callable[[str], list[str]] | None = None) -> None:
+    def __init__(self, index: BM25Index, *, tokenizer: typing.Callable[[str], list[str]] | None = None) -> None:
         self._index = index
         self._tokenize = tokenizer or _default_tokenize
 
     def retrieve(
-        self, query: str, *, tenant_id: str, top_k: int,
-        allowed_sources: typing.Sequence[str] | None = None, owner_id: str | None = None
+        self,
+        query: str,
+        *,
+        tenant_id: str,
+        top_k: int,
+        allowed_sources: typing.Sequence[str] | None = None,
+        owner_id: str | None = None,
     ) -> list[Candidate]:
         tokens = self._tokenize(query)
         results = self._index.search(
-            tokens, tenant_id=tenant_id, owner_id=owner_id,
-            allowed_sources=list(allowed_sources) if allowed_sources else None, top_k=top_k
+            tokens,
+            tenant_id=tenant_id,
+            owner_id=owner_id,
+            allowed_sources=list(allowed_sources) if allowed_sources else None,
+            top_k=top_k,
         )
         # 用 max 归一化把分数映射到 [0, 1]，让第一名恒为 1.0。
         # 注意：这不是加权融合所需的量纲对齐——如果 fuser 用加权求和，
@@ -85,16 +105,20 @@ class KeywordRetrievalStrategy(RetrievalStrategy):
 
 class BM25Index(abc.ABC):
     """关键词索引的最小契约。"""
-    @abc.abstractmethod
-    def search(
-        self, tokens: list[str], *, tenant_id: str, owner_id: str | None,
-        allowed_sources: list[str] | None, top_k: int,
-    ) -> list[tuple[RetrievedDocument, float]]:
-        ...
 
     @abc.abstractmethod
-    def add(self, documents: typing.Iterable[RetrievedDocument]) -> None:
-        ...
+    def search(
+        self,
+        tokens: list[str],
+        *,
+        tenant_id: str,
+        owner_id: str | None,
+        allowed_sources: list[str] | None,
+        top_k: int,
+    ) -> list[tuple[RetrievedDocument, float]]: ...
+
+    @abc.abstractmethod
+    def add(self, documents: typing.Iterable[RetrievedDocument]) -> None: ...
 
     @abc.abstractmethod
     def remove_by_document(self, document_id: str, tenant_id: str | None = None) -> int:
@@ -115,7 +139,9 @@ class InMemoryBM25Index(BM25Index):
     """
 
     def __init__(
-        self, *, tokenizer: typing.Callable[[str], list[str]] | None = None,
+        self,
+        *,
+        tokenizer: typing.Callable[[str], list[str]] | None = None,
         scorer: typing.Callable[[list[str], list[str], dict[str, float]], float] | None = None,
     ) -> None:
         self._documents: list[RetrievedDocument] = []
@@ -144,9 +170,7 @@ class InMemoryBM25Index(BM25Index):
         remaining: list[RetrievedDocument] = []
         removed = 0
         for document in self._documents:
-            matches = document.document_id == document_id and (
-                tenant_id is None or document.tenant_id == tenant_id
-            )
+            matches = document.document_id == document_id and (tenant_id is None or document.tenant_id == tenant_id)
             if not matches:
                 remaining.append(document)
                 continue
@@ -168,8 +192,13 @@ class InMemoryBM25Index(BM25Index):
         return len(self._documents)
 
     def search(
-        self, tokens: list[str], *, tenant_id: str, owner_id: str | None,
-        allowed_sources: list[str] | None, top_k: int,
+        self,
+        tokens: list[str],
+        *,
+        tenant_id: str,
+        owner_id: str | None,
+        allowed_sources: list[str] | None,
+        top_k: int,
     ) -> list[tuple[RetrievedDocument, float]]:
         if not tokens or not self._documents:
             return []
@@ -210,12 +239,9 @@ def _matches_scope(
     """
     if document.tenant_id != tenant_id:
         return False
-    if owner_id is not None:
-        if getattr(document, "owner_id", None) != owner_id:
-            return False
-    if allowed_sources and document.source not in allowed_sources:
+    if owner_id is not None and getattr(document, "owner_id", None) != owner_id:
         return False
-    return True
+    return not (allowed_sources and document.source not in allowed_sources)
 
 
 def _default_tokenize(text: str) -> list[str]:

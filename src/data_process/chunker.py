@@ -7,7 +7,6 @@ import os
 import re
 import typing
 
-from rag.vector_store import VectorRecord
 from .types import Chunk
 
 
@@ -120,9 +119,14 @@ class DocumentChunker:
         if len(section) <= self._chunk_size:
             return [
                 self._create_chunk(
-                    document_id, index_start, section,
-                    title=title, source=source, tenant_id=tenant_id,
-                    tags=tags, metadata=metadata,
+                    document_id,
+                    index_start,
+                    section,
+                    title=title,
+                    source=source,
+                    tenant_id=tenant_id,
+                    tags=tags,
+                    metadata=metadata,
                 )
             ]
 
@@ -131,12 +135,17 @@ class DocumentChunker:
         position = 0
         index = index_start
         while position < len(section):
-            window = section[position:position + self._chunk_size]
+            window = section[position : position + self._chunk_size]
             chunks.append(
                 self._create_chunk(
-                    document_id, index, window,
-                    title=title, source=source, tenant_id=tenant_id,
-                    tags=tags, metadata=metadata,
+                    document_id,
+                    index,
+                    window,
+                    title=title,
+                    source=source,
+                    tenant_id=tenant_id,
+                    tags=tags,
+                    metadata=metadata,
                 )
             )
             index += 1
@@ -146,9 +155,14 @@ class DocumentChunker:
             if len(section) - position <= self._chunk_size:
                 chunks.append(
                     self._create_chunk(
-                        document_id, index, section[position:],
-                        title=title, source=source, tenant_id=tenant_id,
-                        tags=tags, metadata=metadata,
+                        document_id,
+                        index,
+                        section[position:],
+                        title=title,
+                        source=source,
+                        tenant_id=tenant_id,
+                        tags=tags,
+                        metadata=metadata,
                     )
                 )
                 break
@@ -218,5 +232,6 @@ def compute_document_id(source: str, content: str | None = None) -> str:
         digest.update(b"\x00")
         digest.update(content.encode("utf-8"))
     return digest.hexdigest()[:24]
+
 
 __all__ = ["DocumentChunker", "compute_document_id", "normalize_whitespace"]

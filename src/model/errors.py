@@ -18,49 +18,58 @@ from base.exceptions import ModelInvocationError, ModelNotConfiguredError
 
 # ==================== 细粒度异常定义 ====================
 
+
 class ModelConfigurationError(ModelNotConfiguredError):
     """缺少必要的模型配置，或配置不一致。"""
+
     status_code = 500
     error_code = "model_configuration_error"
 
 
 class ModelAPIConnectionError(ModelInvocationError):
     """与提供者建立传输层连接失败。"""
+
     status_code = 502
     error_code = "model_connection_error"
 
 
 class ModelTimeoutError(ModelInvocationError):
     """提供者在配置的超时时间内未响应。"""
+
     status_code = 504
     error_code = "model_timeout"
 
 
 class ModelRateLimitError(ModelInvocationError):
     """提供者因配额或限流拒绝了请求。"""
+
     status_code = 429
     error_code = "model_rate_limited"
 
 
 class ModelAuthenticationError(ModelInvocationError):
     """API Key 或凭证被拒绝；属于调用失败，不是未配置。"""
+
     status_code = 401
     error_code = "model_authentication_error"
 
 
 class ModelContentPolicyError(ModelInvocationError):
     """提供者出于内容策略原因阻断了请求或响应。"""
+
     status_code = 400
     error_code = "model_content_policy"
 
 
 class ModelPayloadError(ModelInvocationError):
     """请求或响应无法被解析。"""
+
     status_code = 400
     error_code = "model_payload_error"
 
 
 # ==================== 分类结果模型 ====================
+
 
 class ClassifiedError(BaseModel):
     """classify_model_error 的类型化结果。"""
@@ -99,9 +108,16 @@ class ClassifiedError(BaseModel):
 # 已被前面显式关键词分支覆盖的词（timeout / connection / 429 等）不在此列。
 # 命中后无法归入具体类别，统一按 connection 处理（可重试）。
 _TRANSIENT_KEYWORDS = (
-    "temporar", "try again", "503", "502", "504",
-    "internal server error", "overloaded", "capacity",
-    "econnreset", "socket",
+    "temporar",
+    "try again",
+    "503",
+    "502",
+    "504",
+    "internal server error",
+    "overloaded",
+    "capacity",
+    "econnreset",
+    "socket",
 )
 
 # error_code → 稳定 error_type。新增细粒度异常时，在这里补一行映射即可。
@@ -119,9 +135,8 @@ _RETRYABLE_TYPES = frozenset({"timeout", "connection", "rate_limit"})
 
 # ==================== 分类器 ====================
 
-def classify_model_error(
-    exc: BaseException, *, provider: str | None = None
-) -> ClassifiedError:
+
+def classify_model_error(exc: BaseException, *, provider: str | None = None) -> ClassifiedError:
     """将提供者抛出的异常映射为稳定的错误类别。"""
 
     message = str(exc).strip()

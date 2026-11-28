@@ -18,8 +18,9 @@ from __future__ import annotations
 import threading
 import typing
 
-from data_process.pipeline import IngestPipeline
 from base.exceptions import ConfigurationError
+from base.observability import get_logger
+from data_process.pipeline import IngestPipeline
 from model import (
     ChatModel,
     EmbeddingModel,
@@ -27,7 +28,6 @@ from model import (
     ModelRouter,
     create_embedding_model,
 )
-from base.observability import get_logger
 from rag.agent import AgentRunner, create_agent_runner
 from rag.collection_policy import (
     CollectionCompatibilityError,
@@ -56,7 +56,7 @@ if typing.TYPE_CHECKING:  # 仅用于类型检查
 
 logger = get_logger(__name__)
 
-_container: "Container | None" = None
+_container: Container | None = None
 _container_lock = threading.RLock()
 
 
@@ -72,17 +72,17 @@ class AgentTrailStore:
 
     def __init__(self, max_entries: int = 256) -> None:
         self._max_entries = max(1, max_entries)
-        self._store: dict[str, "AgentAuditTrail"] = {}
+        self._store: dict[str, AgentAuditTrail] = {}
         self._lock = threading.Lock()
 
-    def put(self, request_id: str, trail: "AgentAuditTrail") -> None:
+    def put(self, request_id: str, trail: AgentAuditTrail) -> None:
         with self._lock:
             self._store[request_id] = trail
             while len(self._store) > self._max_entries:
                 oldest = next(iter(self._store))
                 self._store.pop(oldest, None)
 
-    def get(self, request_id: str) -> "AgentAuditTrail | None":
+    def get(self, request_id: str) -> AgentAuditTrail | None:
         with self._lock:
             return self._store.get(request_id)
 
@@ -154,9 +154,7 @@ class Container:
     def embedding_fingerprint(self) -> typing.Any:
         """返回当前 Embedder 的稳定指纹。"""
         if self._fingerprint is None:
-            self._fingerprint = fingerprint_embedder(
-                self.embedder(), self._settings.model_embedding.model_name
-            )
+            self._fingerprint = fingerprint_embedder(self.embedder(), self._settings.model_embedding.model_name)
         return self._fingerprint
 
     def vector_store(self) -> VectorStore:
@@ -198,7 +196,7 @@ class Container:
             self._strategies = strategies
         return self._strategies
 
-    def _ensure_keyword_index(self) -> "InMemoryBM25Index | None":
+    def _ensure_keyword_index(self) -> InMemoryBM25Index | None:
         """确保关键词索引已构建，返回共享实例；未启用时返回 None。
 
         单一构造点：_build_keyword_strategy（查询侧）与 ingest_pipeline
@@ -299,7 +297,7 @@ class Container:
         注意（P0-2）：本路径无 LangGraph 图，是 retrieve→reason→review
         手写循环。与 agent_runner()（有 LangGraph、有审核）是两套独立编排，
         共享 AnswerReviewer / Guardrails / ToolRegistry。
-        """        
+        """
 
         if self._orchestrator is None:
             self._orchestrator = AgentOrchestrator(
@@ -336,7 +334,7 @@ class Container:
 
     # ---- 生命周期 ----------------------------------------------------------
 
-    def __enter__(self) -> "Container":
+    def __enter__(self) -> Container:
         return self
 
     def __exit__(self, *exc_info: typing.Any) -> None:
@@ -523,10 +521,7 @@ def get_container(reload: bool = False) -> Container:
         if _container is None:
             return initialize_container()
         if reload:
-            logger.warning(
-                "容器 reload 请求：旧容器即将关闭，正在使用它的请求可能失败。"
-                "reload 应仅用于启动期与测试。"
-            )
+            logger.warning("容器 reload 请求：旧容器即将关闭，正在使用它的请求可能失败。reload 应仅用于启动期与测试。")
             return initialize_container()
         return _container
 

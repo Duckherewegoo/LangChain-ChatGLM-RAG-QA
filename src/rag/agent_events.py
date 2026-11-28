@@ -90,7 +90,7 @@ class AgentAuditTrail(BaseModel):
     # 内部监听器列表，不参与序列化
     _listeners: list[AgentEventListener] = []
 
-    def add_listener(self, listener: "AgentEventListener") -> None:
+    def add_listener(self, listener: AgentEventListener) -> None:
         """注册事件监听器。"""
         if listener not in self._listeners:
             self._listeners.append(listener)
@@ -98,18 +98,14 @@ class AgentAuditTrail(BaseModel):
     def record(self, event: AgentEvent) -> None:
         """追加事件，并通知所有已注册的监听器。"""
         if event.request_id != self.request_id:
-            logger.warning(
-                f"事件 request_id 不匹配 | expected={self.request_id} | actual={event.request_id}"
-            )
+            logger.warning(f"事件 request_id 不匹配 | expected={self.request_id} | actual={event.request_id}")
         self.events.append(event)
         for listener in self._listeners:
             try:
                 listener.on_event(event)
             except Exception as exc:
                 # 监听器报错不应阻断主业务流程，但要留痕
-                logger.warning(
-                    f"监听器执行失败 | listener={type(listener).__name__} | error={exc!s}"
-                )
+                logger.warning(f"监听器执行失败 | listener={type(listener).__name__} | error={exc!s}")
 
     def record_now(self, **fields: typing.Any) -> AgentEvent:
         """创建、追加并返回一个事件。
@@ -136,10 +132,7 @@ class AgentAuditTrail(BaseModel):
         providers = _collect_unique(self.events, "provider")
         tools = _collect_unique(self.events, "tool")
         failures = [event for event in self.events if event.status == "error"]
-        fallback_events = [
-            event for event in self.events
-            if event.event_type == AgentEventType.MODEL_FALLBACK
-        ]
+        fallback_events = [event for event in self.events if event.event_type == AgentEventType.MODEL_FALLBACK]
         return {
             "request_id": self.request_id,
             "event_count": len(self.events),
@@ -157,9 +150,7 @@ class AgentAuditTrail(BaseModel):
 
     def to_jsonl(self) -> str:
         """将每一个事件序列化为 JSON Lines。"""
-        return "\n".join(
-            json.dumps(event.for_audit(), ensure_ascii=False) for event in self.events
-        )
+        return "\n".join(json.dumps(event.for_audit(), ensure_ascii=False) for event in self.events)
 
 
 class AgentEventListener:
@@ -183,8 +174,7 @@ class LoggingAgentEventListener(AgentEventListener):
 
         # 兼容标准 logging 库，使用 extra 传递结构化字段
         extra_info = event.for_audit()
-        self._logger.info(
-            f"agent_event | type={event.event_type} | node={event.node or 'N/A'}", agent_event=extra_info)
+        self._logger.info(f"agent_event | type={event.event_type} | node={event.node or 'N/A'}", agent_event=extra_info)
 
 
 def _collect_unique(events: typing.Iterable[AgentEvent], attribute: str) -> list[str]:

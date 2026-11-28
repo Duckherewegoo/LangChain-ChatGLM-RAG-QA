@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import typing
-from typing import Any, Sequence
+from typing import Any
 
 from langchain_core.messages import (
     AIMessage,
@@ -19,6 +19,9 @@ from langchain_core.messages import (
     ToolMessage,
 )
 from pydantic import BaseModel, Field
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 class ChatRequest(BaseModel):
@@ -99,7 +102,7 @@ class ChatModel(typing.Protocol):
         """执行异步对话补全。"""
         ...
 
-    def bind_tools(self, tools: Sequence[dict[str, Any]]) -> "ChatModel":
+    def bind_tools(self, tools: Sequence[dict[str, Any]]) -> ChatModel:
         """返回一个配置了指定工具的模型实例。
 
         当前由 model.health 的健康检查使用；执行路径通过 ChatRequest.tools 传工具。

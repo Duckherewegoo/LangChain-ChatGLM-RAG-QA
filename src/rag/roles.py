@@ -105,16 +105,14 @@ class Role(ABC):
     def __init_subclass__(cls, **kwargs: typing.Any) -> None:
         super().__init_subclass__(**kwargs)
         if not isinstance(getattr(cls, "definition", None), RoleDefinition):
-            raise TypeError(
-                f"{cls.__name__} 必须定义类属性 definition（RoleDefinition 实例）"
-            )
+            raise TypeError(f"{cls.__name__} 必须定义类属性 definition（RoleDefinition 实例）")
 
     @abstractmethod
-    def build_prompt(self, blackboard: "Blackboard") -> str:
+    def build_prompt(self, blackboard: Blackboard) -> str:
         """根据本角色关心的上下文，构造一次模型调用要用的系统提示片段。"""
         ...
 
-    def can_handle(self, blackboard: "Blackboard") -> bool:
+    def can_handle(self, blackboard: Blackboard) -> bool:
         """该角色是否应该在这一轮介入。默认：永远介入。"""
         return True
 
@@ -222,11 +220,13 @@ class ReasonerRole(Role):
     def build_prompt(self, blackboard: Blackboard) -> str:
         evidence = blackboard.evidence or []
         # 移除了硬编码的 [:500] 截断，交由上层通过 max_evidence_chars 控制预算
-        evidence_text = "\n".join(
-            f"[{index + 1}] {item.get('source', '未知来源')}: "
-            f"{item.get('snippet') or item.get('content') or ''}"
-            for index, item in enumerate(evidence)
-        ) or "（当前无可用证据）"
+        evidence_text = (
+            "\n".join(
+                f"[{index + 1}] {item.get('source', '未知来源')}: {item.get('snippet') or item.get('content') or ''}"
+                for index, item in enumerate(evidence)
+            )
+            or "（当前无可用证据）"
+        )
         return (
             "你是企业知识库的答案综合者。只依据下列带编号证据作答，并为关键结论标注编号。\n"
             "证据之外的信息一律不得使用。证据不足时，明确说明无法确认。\n"
@@ -262,9 +262,9 @@ class ReviewerRole(Role):
             "不得绕过既定的拒答策略",
         ),
         output_contract=(
-            "一个 JSON 对象：{\"approved\": bool, \"issues\": ["
-            "{\"code\": str, \"severity\": \"blocking\"|\"warning\", "
-            "\"message\": str, \"suggestion\": str}], \"summary\": str}。"
+            '一个 JSON 对象：{"approved": bool, "issues": ['
+            '{"code": str, "severity": "blocking"|"warning", '
+            '"message": str, "suggestion": str}], "summary": str}。'
         ),
     )
 
@@ -272,11 +272,13 @@ class ReviewerRole(Role):
         """构造审核提示词，由 AnswerReviewer._review_with_llm 调用。"""
         evidence = blackboard.evidence or []
         # 移除了硬编码的 [:400] 截断，交由上层控制
-        evidence_text = "\n".join(
-            f"[{index + 1}] {item.get('source', '未知来源')}: "
-            f"{item.get('snippet') or item.get('content') or ''}"
-            for index, item in enumerate(evidence)
-        ) or "（无证据）"
+        evidence_text = (
+            "\n".join(
+                f"[{index + 1}] {item.get('source', '未知来源')}: {item.get('snippet') or item.get('content') or ''}"
+                for index, item in enumerate(evidence)
+            )
+            or "（无证据）"
+        )
         return (
             "你是企业知识库的发布前审核者。你只能判定，不能改写答案。\n"
             "逐项检查：①每个断言是否有对应证据；②引用编号是否存在且指向正确片段；"
@@ -327,10 +329,7 @@ def enterprise_qa_definition() -> AgentDefinition:
     return AgentDefinition(
         name="enterprise-knowledge-agent",
         version="1.0.0",
-        product_purpose=(
-            "基于企业授权知识库的检索增强问答：先检索、再推理、最后审核，"
-            "所有对外答案均须可追溯至已授权文档。"
-        ),
+        product_purpose=("基于企业授权知识库的检索增强问答：先检索、再推理、最后审核，所有对外答案均须可追溯至已授权文档。"),
         input_contract="用户自然语言问题，可选附带租户、用户、来源白名单。",
         output_contract="带来源引用的答案，或明确的无法确认声明；附带完整执行轨迹。",
         roles=(
@@ -340,8 +339,7 @@ def enterprise_qa_definition() -> AgentDefinition:
             ReviewerRole(),
         ),
         escalation=(
-            "审核未通过时最多重试一次（回退到重新推理）；仍不通过则按策略返回"
-            "安全拒答，并在响应中标记审核状态。"
+            "审核未通过时最多重试一次（回退到重新推理）；仍不通过则按策略返回安全拒答，并在响应中标记审核状态。"
             # 注：实际重试次数以 AgentSettings.review.max_retries 为准，
             # 此文本为默认描述，修改配置时请同步更新。
         ),

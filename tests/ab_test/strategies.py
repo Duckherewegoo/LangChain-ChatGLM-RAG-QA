@@ -20,38 +20,24 @@ StrategyBuilder = typing.Callable[[typing.Any, typing.Any], AgentOrchestrator]
 def build_fast(model: typing.Any, retrieval: typing.Any) -> AgentOrchestrator:
     """fast：单模型 + 禁用审核。延迟最低，但对质量问题不设防。"""
     return AgentOrchestrator(
-        executor=FallbackExecutor(
-            primary=model, secondaries=[], max_attempts_per_provider=1
-        ),
+        executor=FallbackExecutor(primary=model, secondaries=[], max_attempts_per_provider=1),
         retrieval=retrieval,
         reviewer=AnswerReviewer(model=None),
         registry=ToolRegistry(),
-        agent_settings=AgentSettings(
-            review=ReviewSettings(enabled=False, use_llm=False)
-        ),
-        guardrails_settings=GuardrailsSettings(
-            prompt_injection_action="reject"
-        ),
+        agent_settings=AgentSettings(review=ReviewSettings(enabled=False, use_llm=False)),
+        guardrails_settings=GuardrailsSettings(prompt_injection_action="reject"),
     )
 
 
 def build_safe(model: typing.Any, retrieval: typing.Any) -> AgentOrchestrator:
     """safe：单模型 + 启用规则审核。延迟略增，能拦住引用越界与空答案。"""
     return AgentOrchestrator(
-        executor=FallbackExecutor(
-            primary=model, secondaries=[], max_attempts_per_provider=1
-        ),
+        executor=FallbackExecutor(primary=model, secondaries=[], max_attempts_per_provider=1),
         retrieval=retrieval,
         reviewer=AnswerReviewer(model=None),
         registry=ToolRegistry(),
-        agent_settings=AgentSettings(
-            review=ReviewSettings(
-                enabled=True, use_llm=False, max_retries=1
-            )
-        ),
-        guardrails_settings=GuardrailsSettings(
-            prompt_injection_action="reject"
-        ),
+        agent_settings=AgentSettings(review=ReviewSettings(enabled=True, use_llm=False, max_retries=1)),
+        guardrails_settings=GuardrailsSettings(prompt_injection_action="reject"),
     )
 
 

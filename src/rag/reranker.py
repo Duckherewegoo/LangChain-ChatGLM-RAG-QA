@@ -80,9 +80,7 @@ class CrossEncoderReranker(Reranker):
         try:
             from sentence_transformers import CrossEncoder
         except ImportError as exc:
-            raise RerankerUnavailable(
-                "Cross-encoder 重排需要安装 sentence-transformers。"
-            ) from exc
+            raise RerankerUnavailable("Cross-encoder 重排需要安装 sentence-transformers。") from exc
 
         with self._lock:
             if self._model is None:
@@ -103,13 +101,10 @@ class CrossEncoderReranker(Reranker):
         scores = model.predict(pairs, show_progress_bar=False)
 
         if len(scores) != len(documents):
-            raise RerankerOutputError(
-                f"Cross-encoder 返回了 {len(scores)} 个分数，但期望 {len(documents)} 个。"
-            )
+            raise RerankerOutputError(f"Cross-encoder 返回了 {len(scores)} 个分数，但期望 {len(documents)} 个。")
 
         decorated = [
-            RerankResult(document=document, score=float(score))
-            for document, score in zip(documents, scores, strict=True)
+            RerankResult(document=document, score=float(score)) for document, score in zip(documents, scores, strict=True)
         ]
         decorated.sort(key=lambda item: item.score, reverse=True)
         return decorated[:top_k]
@@ -129,10 +124,7 @@ class IdentityReranker(Reranker):
         if not documents or top_k <= 0:
             return []
         ordered = sorted(documents, key=lambda document: document.score, reverse=True)
-        return [
-            RerankResult(document=document, score=document.score)
-            for document in ordered[:top_k]
-        ]
+        return [RerankResult(document=document, score=document.score) for document in ordered[:top_k]]
 
 
 # 注册表存工厂函数而非类，因为不同实现所需的构造参数不一致：

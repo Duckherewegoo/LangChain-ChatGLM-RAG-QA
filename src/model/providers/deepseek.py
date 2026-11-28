@@ -25,13 +25,10 @@ class DeepSeekChatModel(OpenAICompatibleChatModel):
 
     name = "deepseek"
 
-    def __init__(self, settings: "ModelChatSettings") -> None:
+    def __init__(self, settings: ModelChatSettings) -> None:
         # 1. 防御性校验：Fail Fast，避免发起无效请求才报错
         if not settings.api_key:
-            raise ModelConfigurationError(
-                "DeepSeek 提供者缺少必要的 API Key 配置。",
-                details={"provider": self.name}
-            )
+            raise ModelConfigurationError("DeepSeek 提供者缺少必要的 API Key 配置。", details={"provider": self.name})
 
         # 2. 补充默认配置
         updates = {}

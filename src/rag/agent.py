@@ -21,21 +21,21 @@ import uuid
 from pydantic import BaseModel, Field
 
 from base.exceptions import AgentExecutionError, RAGError, ValidationError
-from model import ChatRequest, FallbackExecutor
 from base.observability import get_logger, get_metric
+from model import ChatRequest, FallbackExecutor
 from rag.agent_events import (
     AgentAuditTrail,
     AgentEvent,
-    AgentEventType,
     AgentEventListener,
+    AgentEventType,
     LoggingAgentEventListener,
 )
 from rag.retrieval import RetrievedContext
-from rag.roles import enterprise_qa_definition
 from rag.reviewer import AnswerReviewer, ReviewReport
+from rag.roles import enterprise_qa_definition
 from rag.service import AnswerResult, RAGService
-from rag.tools import Guardrails, ToolCallRecord, ToolRegistry
 from rag.tool_types import ToolContext
+from rag.tools import Guardrails, ToolCallRecord, ToolRegistry
 
 if typing.TYPE_CHECKING:
     from model import ChatResponse
@@ -167,19 +167,20 @@ def build_agent(dependencies: AgentDependencies) -> typing.Any:
 
     graph.add_node("reason", _ReasonNode(dependencies).run)
     graph.add_node("execute_tool", _ToolNode(dependencies).run)
+    graph.add_node("review", _ReviewNode(dependencies).run)
     graph.add_node("finalize", _FinalizeNode(dependencies).run)
 
     graph.set_entry_point("reason")
     graph.add_conditional_edges(
         "reason",
         _route_after_reasoning,
-        {"execute_tool": "execute_tool", "review": "review"},     # finalize → review
+        {"execute_tool": "execute_tool", "review": "review"},  # finalize → review
     )
     graph.add_edge("execute_tool", "reason")
     graph.add_conditional_edges(
         "review",
         _route_after_reviewing,
-        {"reason": "reason", "finalize": "finalize"},   
+        {"reason": "reason", "finalize": "finalize"},
     )
     graph.add_edge("finalize", END)
 
@@ -194,15 +195,13 @@ def _record(
     **fields: typing.Any,
 ) -> AgentEvent:
     """向状态追加审计事件，并通知监听器；监听器失败不阻断主流程。"""
-    event = AgentEvent(event_type=event_type.value, request_id=state.request_id, **fields)
+    event = AgentEvent(event_type=event_type, request_id=state.request_id, **fields)
     state.events.append(event)
     if listener is not None:
         try:
             listener.on_event(event)
         except Exception as exc:
-            logger.warning(
-                "listener_failed | listener=%s | error=%s", type(listener).__name__, exc
-            )
+            logger.warning("listener_failed | listener=%s | error=%s", type(listener).__name__, exc)
     return event
 
 
@@ -230,7 +229,8 @@ class _ReasonNode:
             tools_for_model = []
 
         _record(
-            state, AgentEventType.ITERATION_STARTED,
+            state,
+            AgentEventType.ITERATION_STARTED,
             listener=self._dependencies.listener,
             iteration=next_iteration,
             node="reason",
@@ -239,9 +239,7 @@ class _ReasonNode:
         messages = _build_reasoning_messages(state)
         request = ChatRequest(messages=messages, tools=tools_for_model)
 
-        response, used_fallback, attempted_models = _invoke_with_fallback(
-            executor, request, state, self._dependencies.listener
-        )
+        response, used_fallback, attempted_models = _invoke_with_fallback(executor, request, state, self._dependencies.listener)
 
         assistant_message: dict[str, typing.Any] = {
             "role": "assistant",
@@ -249,12 +247,12 @@ class _ReasonNode:
         }
         if response.has_tool_calls():
             assistant_message["tool_calls"] = [
-                {"id": call["id"], "name": call["name"], "args": call.get("arguments", {})}
-                for call in response.tool_calls
+                {"id": call["id"], "name": call["name"], "args": call.get("arguments", {})} for call in response.tool_calls
             ]
 
         _record(
-            state, AgentEventType.REASONING,
+            state,
+            AgentEventType.REASONING,
             listener=self._dependencies.listener,
             iteration=next_iteration,
             node="reason",
@@ -268,9 +266,7 @@ class _ReasonNode:
             "iterations": next_iteration,
             "events": state.events,
             "model": response.model or state.model,
-            "attempted_models": list(
-                dict.fromkeys([*state.attempted_models, *attempted_models])
-            ),
+            "attempted_models": list(dict.fromkeys([*state.attempted_models, *attempted_models])),
             "review_feedback": None,
             "fallback_used": state.fallback_used or used_fallback,
             "stopped_reason": "tool_loop" if response.has_tool_calls() else "ready_to_finalize",
@@ -278,6 +274,7 @@ class _ReasonNode:
         if not response.has_tool_calls():
             next_state["final_answer"] = response.content
         return next_state
+
 
 class _ReviewNode:
     """对答案草稿做发布前审核，不通过时携带反馈回到 reason 重试。
@@ -297,13 +294,14 @@ class _ReviewNode:
 
         # 审核禁用或未注入 reviewer：直接放行，策略标记 disabled
         if not review_config.enabled or dependencies.reviewer is None:
-            report = ReviewReport(
-                approved=True, summary="审核已禁用。", strategy="disabled"
-            )
+            report = ReviewReport(approved=True, summary="审核已禁用。", strategy="disabled")
             _record(
-                state, AgentEventType.REVIEW_STARTED,
-                listener=listener, node="reviewer",
-                status="skipped", message="根据配置，审核环节已被禁用。",
+                state,
+                AgentEventType.REVIEW_STARTED,
+                listener=listener,
+                node="reviewer",
+                status="skipped",
+                message="根据配置，审核环节已被禁用。",
             )
             return {
                 "review_report": report,
@@ -319,18 +317,20 @@ class _ReviewNode:
         answer_draft = (state.final_answer or "").strip()
 
         _record(
-            state, AgentEventType.REVIEW_STARTED,
-            listener=listener, node="reviewer",
+            state,
+            AgentEventType.REVIEW_STARTED,
+            listener=listener,
+            node="reviewer",
             iteration=state.iterations,
         )
 
-        report = dependencies.reviewer.review(
-            state.question, answer_draft, evidence
-        )
+        report = dependencies.reviewer.review(state.question, answer_draft, evidence)
 
         _record(
-            state, AgentEventType.REVIEW_COMPLETED,
-            listener=listener, node="reviewer",
+            state,
+            AgentEventType.REVIEW_COMPLETED,
+            listener=listener,
+            node="reviewer",
             iteration=state.iterations,
             status="approved" if report.approved else "blocking",
             data={
@@ -342,8 +342,10 @@ class _ReviewNode:
         )
         for issue in report.issues:
             _record(
-                state, AgentEventType.REVIEW_ISSUE,
-                listener=listener, node="reviewer",
+                state,
+                AgentEventType.REVIEW_ISSUE,
+                listener=listener,
+                node="reviewer",
                 iteration=state.iterations,
                 message=issue.message,
                 status=issue.severity,
@@ -351,16 +353,14 @@ class _ReviewNode:
             )
 
         max_retries = max(0, review_config.max_retries)
-        can_retry = (
-            not report.approved
-            and report.retryable()
-            and state.review_rounds < max_retries
-        )
+        can_retry = not report.approved and report.retryable() and state.review_rounds < max_retries
 
         if can_retry:
             _record(
-                state, AgentEventType.REVIEW_OVERRIDDEN,
-                listener=listener, node="reviewer",
+                state,
+                AgentEventType.REVIEW_OVERRIDDEN,
+                listener=listener,
+                node="reviewer",
                 status="retry",
                 data={
                     "round": state.review_rounds + 1,
@@ -372,7 +372,7 @@ class _ReviewNode:
                 "review_rounds": state.review_rounds + 1,
                 "review_status": "retrying",
                 "review_feedback": report.summary,
-                "final_answer": None,   # 清空旧草稿，否则 finalize 会拿到它
+                "final_answer": None,  # 清空旧草稿，否则 finalize 会拿到它
                 "citations": citations,
                 "stopped_reason": "review_retry",
                 "events": state.events,
@@ -395,6 +395,7 @@ class _ReviewNode:
             "stopped_reason": "review_finalized",
             "events": state.events,
         }
+
 
 class _ToolNode:
     """执行模型请求的每一个工具并持久化证据。"""
@@ -424,7 +425,8 @@ class _ToolNode:
             guardrails.check_tool_calls(len(records) + 1)
             guardrails.validate_tool_call(name, registry)
             _record(
-                state, AgentEventType.TOOL_CALL_REQUESTED,
+                state,
+                AgentEventType.TOOL_CALL_REQUESTED,
                 listener=self._dependencies.listener,
                 iteration=state.iterations,
                 node="execute_tool",
@@ -449,7 +451,8 @@ class _ToolNode:
 
             if record.status == "error":
                 _record(
-                    state, AgentEventType.TOOL_CALL_FAILED,
+                    state,
+                    AgentEventType.TOOL_CALL_FAILED,
                     listener=self._dependencies.listener,
                     iteration=state.iterations,
                     node="execute_tool",
@@ -460,7 +463,8 @@ class _ToolNode:
                 )
             else:
                 _record(
-                    state, AgentEventType.TOOL_CALL_SUCCEEDED,
+                    state,
+                    AgentEventType.TOOL_CALL_SUCCEEDED,
                     listener=self._dependencies.listener,
                     iteration=state.iterations,
                     node="execute_tool",
@@ -470,9 +474,7 @@ class _ToolNode:
                 )
 
             if name == registry.RETRIEVE_TOOL_NAME:
-                documents = _capture_retrieval_documents(
-                    record.result, documents, state, self._dependencies.listener
-                )
+                documents = _capture_retrieval_documents(record.result, documents, state, self._dependencies.listener)
 
         return {
             "messages": updated_messages,
@@ -494,14 +496,12 @@ class _FinalizeNode:
         answer = (state.final_answer or "").strip()
         citations = list(state.citations)
 
-         # review 拒绝时不暴露被拒草稿，与 orchestrator 的 _refusal_message 对齐
+        # review 拒绝时不暴露被拒草稿，与 orchestrator 的 _refusal_message 对齐
         if state.review_status == "rejected":
-            answer = (
-                "已检索到相关文档，但回答未通过审核，暂不提供该结论。"
-                "建议补充或缩小问题范围后重试。"
-            )
+            answer = "已检索到相关文档，但回答未通过审核，暂不提供该结论。建议补充或缩小问题范围后重试。"
             _record(
-                state, AgentEventType.GUARDRAIL_TRIGGERED,
+                state,
+                AgentEventType.GUARDRAIL_TRIGGERED,
                 listener=self._dependencies.listener,
                 iteration=state.iterations,
                 node="finalize",
@@ -512,7 +512,8 @@ class _FinalizeNode:
         if not answer:
             answer = "当前无法从已授权知识库中确认该问题，建议补充相关文档或联系知识库管理员。"
             _record(
-                state, AgentEventType.GUARDRAIL_TRIGGERED,
+                state,
+                AgentEventType.GUARDRAIL_TRIGGERED,
                 listener=self._dependencies.listener,
                 iteration=state.iterations,
                 node="finalize",
@@ -524,7 +525,8 @@ class _FinalizeNode:
             citations = [_document_to_citation(document) for document in state.documents]
 
         _record(
-            state, AgentEventType.FINALIZED,
+            state,
+            AgentEventType.FINALIZED,
             listener=self._dependencies.listener,
             iteration=state.iterations,
             node="finalize",
@@ -539,10 +541,12 @@ class _FinalizeNode:
             "stopped_reason": "completed",
         }
 
+
 def _route_after_reasoning(state: AgentState) -> str:
     if state.stopped_reason == "tool_loop":
         return "execute_tool"
     return "review"
+
 
 def _route_after_reviewing(state: AgentState) -> str:
     if state.stopped_reason == "review_retry":
@@ -567,7 +571,8 @@ def _invoke_with_fallback(
 
     for attempt in result.attempts:
         _record(
-            state, AgentEventType.MODEL_CALL,
+            state,
+            AgentEventType.MODEL_CALL,
             listener=listener,
             iteration=state.iterations + 1,
             node="reason",
@@ -580,7 +585,8 @@ def _invoke_with_fallback(
 
         if attempt.status == "success" and result.fallback_used:
             _record(
-                state, AgentEventType.MODEL_FALLBACK,
+                state,
+                AgentEventType.MODEL_FALLBACK,
                 listener=listener,
                 iteration=state.iterations + 1,
                 node="reason",
@@ -606,13 +612,7 @@ def _invoke_with_fallback(
         )
 
     used_fallback = result.fallback_used
-    attempted_models = list(
-        dict.fromkeys(
-            attempt.model_name
-            for attempt in result.attempts
-            if attempt.model_name
-        )
-    )
+    attempted_models = list(dict.fromkeys(attempt.model_name for attempt in result.attempts if attempt.model_name))
     return result.response, used_fallback, attempted_models
 
 
@@ -650,7 +650,8 @@ def _capture_retrieval_documents(
         return documents
 
     _record(
-        state, AgentEventType.RETRIEVAL,
+        state,
+        AgentEventType.RETRIEVAL,
         listener=listener,
         node="execute_tool",
         data={"document_count": len(context.documents)},
@@ -669,11 +670,12 @@ def _capture_retrieval_documents(
                 "tenant_id": document.tenant_id,
                 "owner_id": getattr(document, "owner_id", None),
                 "snippet": _extract_snippet(document.content),
-                "content": document.content, 
+                "content": document.content,
             }
         )
     _record(
-        state, AgentEventType.CONTEXT_UPDATED,
+        state,
+        AgentEventType.CONTEXT_UPDATED,
         listener=listener,
         node="execute_tool",
         data={"total_documents": len(documents)},
@@ -713,22 +715,24 @@ def _document_to_citation(document: dict[str, typing.Any]) -> dict[str, typing.A
         "page": document.get("page"),
     }
 
+
 def _build_citations_from_documents(
     documents: list[dict[str, typing.Any]],
 ) -> list[dict[str, typing.Any]]:
     return [_document_to_citation(document) for document in documents]
 
+
 def _build_reasoning_messages(state: AgentState) -> list[dict[str, typing.Any]]:
     messages: list[dict[str, typing.Any]] = [{"role": "system", "content": _SYSTEM_PROMPT}]
     if state.review_feedback:
-        messages.append({
-            "role": "system",
-            "content": f"审核反馈（请据此修正，不要引用不存在的来源）：\n{state.review_feedback}",
-        })
-    if state.additional_context:
         messages.append(
-            {"role": "system", "content": f"附加上下文：\n{state.additional_context}"}
+            {
+                "role": "system",
+                "content": f"审核反馈（请据此修正，不要引用不存在的来源）：\n{state.review_feedback}",
+            }
         )
+    if state.additional_context:
+        messages.append({"role": "system", "content": f"附加上下文：\n{state.additional_context}"})
     # 连续的工具消息合并为一条 user 消息：不同 provider 对 role="tool" 的
     # 支持不一；同时必须让模型在下一轮真正看到工具返回内容，否则证据闭环断裂。
     pending_tool_results: list[str] = []
@@ -739,15 +743,11 @@ def _build_reasoning_messages(state: AgentState) -> list[dict[str, typing.Any]]:
             pending_tool_results.append(f"[工具 {tool_name}]\n{content}")
             continue
         if pending_tool_results:
-            messages.append(
-                {"role": "user", "content": "\n\n".join(pending_tool_results)}
-            )
+            messages.append({"role": "user", "content": "\n\n".join(pending_tool_results)})
             pending_tool_results = []
         messages.append(message)
     if pending_tool_results:
-        messages.append(
-            {"role": "user", "content": "\n\n".join(pending_tool_results)}
-        )
+        messages.append({"role": "user", "content": "\n\n".join(pending_tool_results)})
     if not any(message.get("role") == "user" for message in messages):
         messages.append({"role": "user", "content": state.question})
     return messages
@@ -763,7 +763,8 @@ class AgentRunner:
     def run(self, request: AgentRequest) -> AgentResponse:
         state = self._build_state(request)
         _record(
-            state, AgentEventType.STARTED,
+            state,
+            AgentEventType.STARTED,
             listener=self._dependencies.listener,
             node="agent",
             data={
@@ -774,14 +775,13 @@ class AgentRunner:
         )
         start_time = time.perf_counter()
         final_state = self._run_to_completion(state.model_dump())
-        return _build_agent_response(
-            request, final_state, time.perf_counter() - start_time
-        )
+        return _build_agent_response(request, final_state, time.perf_counter() - start_time)
 
     async def arun(self, request: AgentRequest) -> AgentResponse:
         state = self._build_state(request)
         _record(
-            state, AgentEventType.STARTED,
+            state,
+            AgentEventType.STARTED,
             listener=self._dependencies.listener,
             node="agent",
             data={
@@ -800,15 +800,15 @@ class AgentRunner:
                 f"智能体执行过程中发生意外失败: {exc}",
                 details={"request_id": request.request_id},
             ) from exc
-        return _build_agent_response(
-            request, final_state, time.perf_counter() - start_time
-        )
+        return _build_agent_response(request, final_state, time.perf_counter() - start_time)
 
     def stream(self, request: AgentRequest) -> typing.Iterator[dict[str, typing.Any]]:
         state = self._build_state(request)
         _record(
-            state, AgentEventType.STARTED,
-            listener=self._dependencies.listener, node="agent",
+            state,
+            AgentEventType.STARTED,
+            listener=self._dependencies.listener,
+            node="agent",
         )
         try:
             for event in self._graph.stream(state.model_dump()):
@@ -819,7 +819,8 @@ class AgentRunner:
             raise
         except Exception as exc:
             _record(
-                state, AgentEventType.FAILED,
+                state,
+                AgentEventType.FAILED,
                 listener=self._dependencies.listener,
                 node="agent",
                 status="error",
@@ -883,20 +884,18 @@ def _history_messages(request: AgentRequest) -> list[dict[str, typing.Any]]:
     return messages
 
 
-def _build_agent_response(
-    request: AgentRequest, final_state: typing.Any, elapsed_seconds: float
-) -> AgentResponse:
+def _build_agent_response(request: AgentRequest, final_state: typing.Any, elapsed_seconds: float) -> AgentResponse:
     state = final_state if isinstance(final_state, AgentState) else AgentState(**final_state)
 
     # 在图执行结束后一次性构造审计轨迹，避开序列化边界。
     started_at = state.events[0].timestamp if state.events else time.time()
-    trail = AgentAuditTrail(
-        request_id=request.request_id, events=state.events, started_at=started_at
-    )
+    trail = AgentAuditTrail(request_id=request.request_id, events=state.events, started_at=started_at)
     trail.complete()
 
     stopped_reason = state.stopped_reason
-    if state.tool_calls and all(record.status == "error" for record in state.tool_calls):
+    if state.review_status == "rejected":
+        stopped_reason = "review_rejected"
+    elif state.tool_calls and all(record.status == "error" for record in state.tool_calls):
         stopped_reason = "tool_error"
 
     return AgentResponse(

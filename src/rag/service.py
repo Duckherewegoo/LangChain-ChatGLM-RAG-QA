@@ -13,8 +13,8 @@ import typing
 from pydantic import BaseModel, Field
 
 from base.exceptions import ModelInvocationError, RetrievalError, ValidationError
-from model import ChatModel, ChatRequest, ChatResponse, FallbackExecutor, FallbackResult
 from base.observability import get_logger
+from model import ChatModel, ChatRequest, ChatResponse, FallbackExecutor, FallbackResult
 
 if typing.TYPE_CHECKING:  # 仅用于类型检查
     from model.embedding import EmbeddingModel
@@ -67,6 +67,7 @@ class AnswerResult(BaseModel):
 
 class ModelExecutionFailed(ModelInvocationError):
     """当回退链中的所有模型均失败时抛出。"""
+
     status_code = 502
     error_code = "model_execution_failed"
 
@@ -169,13 +170,11 @@ class RAGService:
             fallback_used=fallback_used,
         )
 
-    def _build_prompt(
-        self, question: str, context: RetrievedContext, history: list[dict[str, str]]
-    ) -> list[dict[str, str]]:
+    def _build_prompt(self, question: str, context: RetrievedContext, history: list[dict[str, str]]) -> list[dict[str, str]]:
         messages: list[dict[str, str]] = [{"role": "system", "content": _SYSTEM_PROMPT}]
         history_limit = max(0, getattr(self._guardrails, "max_history_messages", 8))
 
-        for entry in (history[-history_limit:] if history_limit else []):
+        for entry in history[-history_limit:] if history_limit else []:
             role = entry.get("role")
             if role not in {"user", "assistant"}:
                 continue

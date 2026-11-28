@@ -97,7 +97,7 @@ def is_registered(name: str) -> bool:
 
 def clear_registry() -> None:
     """清空所有提供者和别名。
-    
+
     仅供测试使用。生产代码绝对不应调用此函数。
     """
     with _registry_lock:

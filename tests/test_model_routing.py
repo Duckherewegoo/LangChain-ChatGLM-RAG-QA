@@ -41,10 +41,10 @@ class _StubModel:
         self.calls += 1
         if self.fail_permanently:
             # 修复：直接抛出底层的特定异常类，确保 100% 被分类为不可重试
-            raise ModelAuthenticationError("invalid api key") 
+            raise ModelAuthenticationError("invalid api key")
         if self.fail:
             raise TimeoutError("timed out")
-            
+
         return ChatResponse(
             content=f"{self.name}: {request.messages[-1]['content']}",
             model=self.model_name,
@@ -114,9 +114,7 @@ def test_router_resolves_chat_chain_order():
 
 def test_router_supports_tool_capability():
     """capabilities.supports_tools 决定 supports_tools 的返回值。"""
-    enabled = _build_router(
-        chatglm_capabilities=ModelCapabilitySettings(supports_tools=True)
-    )
+    enabled = _build_router(chatglm_capabilities=ModelCapabilitySettings(supports_tools=True))
     disabled = _build_router()
 
     assert enabled.supports_tools("chatglm") is True
@@ -130,9 +128,7 @@ def test_executor_falls_back_after_transient_failure():
     secondary = _StubModel("secondary")
     executor = FallbackExecutor(primary=primary, secondaries=[secondary])
 
-    result = executor.invoke(
-        ChatRequest(messages=[{"role": "user", "content": "hi"}])
-    )
+    result = executor.invoke(ChatRequest(messages=[{"role": "user", "content": "hi"}]))
 
     assert result.succeeded is True
     assert result.response is not None
@@ -149,9 +145,7 @@ def test_executor_stops_on_permanent_failure():
     secondary = _StubModel("secondary", fail_permanently=True)
     executor = FallbackExecutor(primary=primary, secondaries=[secondary])
 
-    result = executor.invoke(
-        ChatRequest(messages=[{"role": "user", "content": "hi"}])
-    )
+    result = executor.invoke(ChatRequest(messages=[{"role": "user", "content": "hi"}]))
 
     assert result.succeeded is False
     assert result.final_error
@@ -163,9 +157,7 @@ def test_executor_stops_on_permanent_failure():
 
 def test_classify_timeout_is_retryable():
     """超时被归类为可重试的 timeout。"""
-    classified = classify_model_error(
-        TimeoutError("request timed out"), provider="deepseek"
-    )
+    classified = classify_model_error(TimeoutError("request timed out"), provider="deepseek")
     assert classified.error_type == "timeout"
     assert classified.retryable is True
     assert isinstance(classified.to_exception(), ModelTimeoutError)
@@ -173,9 +165,7 @@ def test_classify_timeout_is_retryable():
 
 def test_classify_auth_is_not_retryable():
     """认证错误被归类为不可重试的 authentication。"""
-    classified = classify_model_error(
-        Exception("invalid api key"), provider="zhipu"
-    )
+    classified = classify_model_error(Exception("invalid api key"), provider="zhipu")
     assert classified.retryable is False
     assert classified.provider == "zhipu"
     assert isinstance(classified.to_exception(), ModelAuthenticationError)

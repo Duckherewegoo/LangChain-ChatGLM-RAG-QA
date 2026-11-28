@@ -13,9 +13,9 @@ import typing
 
 from pydantic import BaseModel, Field
 
+from base.observability import get_logger
 from model.errors import classify_model_error
 from model.protocol import ChatModel, ChatRequest
-from base.observability import get_logger
 
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable
@@ -23,7 +23,7 @@ if typing.TYPE_CHECKING:
 logger = get_logger(__name__)
 
 # 全局健康检查缓存：key 为 (provider, use_tools)，避免两种检查共用缓存。
-_HEALTH_CACHE: dict[tuple[str, bool], tuple[float, "ProviderHealth"]] = {}
+_HEALTH_CACHE: dict[tuple[str, bool], tuple[float, ProviderHealth]] = {}
 # 缓存有效期（秒），避免 K8s 探针频繁请求导致消耗真实 API 额度
 _CACHE_TTL = 60.0
 
@@ -62,9 +62,7 @@ class HealthReport(BaseModel):
         return self.available[0] if self.available else None
 
 
-def check_provider(
-    provider: str, model: ChatModel, *, use_tools: bool = False, force_refresh: bool = False
-) -> ProviderHealth:
+def check_provider(provider: str, model: ChatModel, *, use_tools: bool = False, force_refresh: bool = False) -> ProviderHealth:
     """对单个模型执行轻量级健康检查（带缓存机制）。"""
 
     now = time.perf_counter()
@@ -112,10 +110,7 @@ def check_provider(
         classified = classify_model_error(exc, provider=provider)
         health.error_type = classified.error_type
         health.error_message = str(exc)
-        logger.warning(
-            f"model_health_check_failed | provider={provider} | "
-            f"error_type={classified.error_type} | error={exc}"
-        )
+        logger.warning(f"model_health_check_failed | provider={provider} | error_type={classified.error_type} | error={exc}")
         _HEALTH_CACHE[cache_key] = (time.perf_counter(), health)
         return health
 
@@ -142,26 +137,20 @@ def check_chain(
     report = HealthReport(primary=primary_provider)
 
     # 检查主模型
-    primary_health = check_provider(
-        primary_provider, primary, use_tools=tool_enabled, force_refresh=force_refresh
-    )
+    primary_health = check_provider(primary_provider, primary, use_tools=tool_enabled, force_refresh=force_refresh)
     report.providers.append(primary_health)
     if primary_health.reachable:
         report.available.append(primary_provider)
 
     # 检查备用模型
     for provider, model in secondaries:
-        health = check_provider(
-            provider, model, use_tools=tool_enabled, force_refresh=force_refresh
-        )
+        health = check_provider(provider, model, use_tools=tool_enabled, force_refresh=force_refresh)
         report.providers.append(health)
         if health.reachable:
             report.available.append(provider)
 
     # 如果没有任何模型可用，或者主模型挂了但备用模型活着，则处于降级状态
-    report.degraded = not report.available or (
-        not primary_health.reachable and bool(report.available)
-    )
+    report.degraded = not report.available or (not primary_health.reachable and bool(report.available))
     return report
 
 

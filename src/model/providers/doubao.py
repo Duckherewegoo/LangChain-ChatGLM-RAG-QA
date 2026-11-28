@@ -19,10 +19,7 @@ if typing.TYPE_CHECKING:  # 仅用于类型检查
 
     from settings import ModelChatSettings
 
-_PLACEHOLDER_MESSAGE = (
-    "提供者 {provider} 尚未实现。"
-    "请在配置中选择该提供者之前，添加对应协议的具体适配器。"
-)
+_PLACEHOLDER_MESSAGE = "提供者 {provider} 尚未实现。请在配置中选择该提供者之前，添加对应协议的具体适配器。"
 
 
 class _ProtocolPlaceholder:

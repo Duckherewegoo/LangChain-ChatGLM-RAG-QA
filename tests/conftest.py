@@ -7,32 +7,30 @@
 from __future__ import annotations
 
 import os
-import sys
 import typing
-from collections.abc import Sequence
 
 import pytest
 
-
-from model.protocol import ChatModel, ChatRequest, ChatResponse  
-from model.registry import clear_registry, register_provider  
-from model.router import ModelRouter  
-from model.routing_types import (  
+from model.protocol import ChatModel, ChatRequest, ChatResponse
+from model.registry import clear_registry, register_provider
+from model.routing_types import (
     ModelRouterSettings,
     ModelRoutingEntry,
     UseCaseBinding,
 )
-from rag.agent import AgentRequest  
-from rag.retrieval import RetrievalPipeline  
-from rag.service import AnswerRequest, RAGService  
-from rag.tools import Guardrails, ToolRegistry, create_rag_tool_registry  
-from rag.vector_store import SearchResult, VectorRecord  
-from settings import (  
+from rag.retrieval import RetrievalPipeline
+from rag.service import RAGService
+from rag.tools import Guardrails, ToolRegistry, create_rag_tool_registry
+from rag.vector_store import SearchResult, VectorRecord
+from settings import (
     AgentSettings,
     AppSettings,
     GuardrailsSettings,
     RetrievalSettings,
 )
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Sequence
 
 _FAKE_PROVIDER = "fake"
 
@@ -57,14 +55,12 @@ class FakeChatModel:
             )
         ]
 
-    def bind_tools(self, tools: typing.Sequence[dict[str, typing.Any]]) -> "FakeChatModel":
+    def bind_tools(self, tools: typing.Sequence[dict[str, typing.Any]]) -> FakeChatModel:
         self.tools = [dict(item) for item in tools]
         return self
 
     def invoke(self, request: ChatRequest) -> ChatResponse:
-        self.tool_calls.append(
-            {"messages": list(request.messages), "tools": list(self.tools)}
-        )
+        self.tool_calls.append({"messages": list(request.messages), "tools": list(self.tools)})
         if self.responses:
             return self.responses.pop(0)
         return ChatResponse(
@@ -138,21 +134,13 @@ class FakeVectorStore:
         return items[:top_k]
 
     def delete_by_document(self, document_id: str, tenant_id: str = "default") -> int:
-        target = [
-            chunk_id
-            for chunk_id, (data, _) in self._records.items()
-            if data["document_id"] == document_id
-        ]
+        target = [chunk_id for chunk_id, (data, _) in self._records.items() if data["document_id"] == document_id]
         for chunk_id in target:
             del self._records[chunk_id]
         return len(target)
 
     def count(self, tenant_id: str = "default") -> int:
-        return sum(
-            1
-            for _, (data, _) in self._records.items()
-            if data["tenant_id"] == tenant_id
-        )
+        return sum(1 for _, (data, _) in self._records.items() if data["tenant_id"] == tenant_id)
 
     def dimension(self) -> int | None:
         return self._dimension
@@ -216,7 +204,7 @@ def app_settings() -> AppSettings:
 @pytest.fixture(autouse=True)
 def _register_fake_provider() -> typing.Iterator[None]:
     """注册并清理确定性 Fake 提供者。"""
-    register_provider(_FAKE_PROVIDER, lambda settings: FakeChatModel(settings))
+    register_provider(_FAKE_PROVIDER, FakeChatModel)
     yield
     clear_registry()
 

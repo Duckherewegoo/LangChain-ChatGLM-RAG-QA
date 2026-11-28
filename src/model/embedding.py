@@ -123,13 +123,13 @@ def _is_e5_model(name: str) -> bool:
 
 def create_embedding_model(settings: ModelEmbeddingSettings) -> EmbeddingModel:
     """根据配置创建 Embedding 模型实例。"""
-    model = _LocalEmbeddingModel(settings)
+    return _LocalEmbeddingModel(settings)
     # 移除强制加载，尊重懒加载机制。如果需要校验，应在调用方按需触发。
-    return model
 
 
 class EmbedderHealth(BaseModel):
     """Embedding 提供者的健康状态摘要。"""
+
     provider: str = "local"
     model_name: str
     model_loaded: bool = False

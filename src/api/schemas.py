@@ -97,6 +97,7 @@ class AgentToolCallView(BaseModel):
     arguments: dict[str, typing.Any] = Field(default_factory=dict)
     error: str | None = None
 
+
 class ReviewIssueView(BaseModel):
     """单条审核问题的 API 表示。"""
 

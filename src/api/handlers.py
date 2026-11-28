@@ -22,11 +22,11 @@ from api.schemas import (
     RetrievedDocumentView,
 )
 from base.exceptions import ConfigurationError
+from base.observability import get_logger
 from model import ProviderHealth
 from model.health import check_chain
-from base.observability import get_logger
-from rag.container import Container
 from rag.agent import AgentRequest, AgentResponse
+from rag.container import Container
 from rag.orchestrator import OrchestratorRequest
 from rag.service import AnswerRequest
 
@@ -178,8 +178,15 @@ def _safe_citation(item: dict[str, typing.Any]) -> CitationView:
 def _safe_document(item: dict[str, typing.Any]) -> RetrievedDocumentView:
     """容错构建 RetrievedDocumentView，忽略未知字段。"""
     allowed = {
-        "document_id", "chunk_id", "title", "source", "page",
-        "score", "rerank_score", "snippet", "content",
+        "document_id",
+        "chunk_id",
+        "title",
+        "source",
+        "page",
+        "score",
+        "rerank_score",
+        "snippet",
+        "content",
     }
     return RetrievedDocumentView(**{k: v for k, v in item.items() if k in allowed})
 
@@ -220,9 +227,7 @@ def _build_health(container: Container, *, liveness: bool) -> HealthResponseBody
         app_env=settings.app_env,
         api_configured=settings.model_chat.is_configured,
         vector_store=settings.retrieval.vector_store.type,
-        collection=store.describe().get(
-            "collection", settings.retrieval.vector_store.collection
-        ),
+        collection=store.describe().get("collection", settings.retrieval.vector_store.collection),
         embedding_model=settings.model_embedding.model_name,
         embedding_dimension=fingerprint.dimension,
         collection_compatible=collection_compatible,
@@ -240,9 +245,7 @@ async def _build_model_health(container: Container) -> HealthResponseBody:
     primary_name, secondaries = _primary_route(router)
 
     if not primary_name:
-        raise ConfigurationError(
-            "未配置任何模型用例；请配置 model_router.use_cases。"
-        )
+        raise ConfigurationError("未配置任何模型用例；请配置 model_router.use_cases。")
 
     # P1-3：check_chain 走同步 HTTP ping，必须提交到线程池，
     # 否则会阻塞整个事件循环（K8s liveness 高频调用时尤为明显）。
@@ -256,11 +259,7 @@ async def _build_model_health(container: Container) -> HealthResponseBody:
 
     # P1-4：深度检查也读真实向量库状态，不再硬编码 collection_compatible=True。
     _, collection_compatible = _collection_status(container)
-    collection_name = (
-        container.vector_store().describe().get(
-            "collection", settings.retrieval.vector_store.collection
-        )
-    )
+    collection_name = container.vector_store().describe().get("collection", settings.retrieval.vector_store.collection)
 
     return HealthResponseBody(
         status="ok" if report.is_healthy() else "unhealthy",
@@ -293,9 +292,7 @@ def _health_to_view(health: ProviderHealth) -> HealthModelView:
 
 # 收紧 base64 分支：长度 40+ 且必须含 padding，降低误伤常规 base64 内容
 # （哈希、长 ID）的概率；真 secret 通常带 = 或更长。
-_SECRET_PATTERN = re.compile(
-    r"(sk-[A-Za-z0-9]{8,}|Bearer\s+[A-Za-z0-9._\-]{8,}|[A-Za-z0-9+/]{40,}={1,2})"
-)
+_SECRET_PATTERN = re.compile(r"(sk-[A-Za-z0-9]{8,}|Bearer\s+[A-Za-z0-9._\-]{8,}|[A-Za-z0-9+/]{40,}={1,2})")
 
 
 def _safe_health_message(message: str | None) -> str | None:

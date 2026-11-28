@@ -27,6 +27,7 @@ class Candidate:
     最终 documents 仍使用完整原文。fuser 只看 chunk_id / score / rank，
     不读 content，截断不影响融合逻辑。
     """
+
     document: RetrievedDocument
     score: float
     source: str
@@ -35,6 +36,7 @@ class Candidate:
 
 class QueryRewrite(BaseModel):
     """一次查询改写的结果。"""
+
     original: str
     rewritten: str
     queries: list[str] = Field(default_factory=list)

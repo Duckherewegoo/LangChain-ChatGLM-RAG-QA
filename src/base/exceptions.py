@@ -49,60 +49,70 @@ class RAGError(Exception):
 
 class ConfigurationError(RAGError):
     """应用配置无效或不完整。"""
+
     status_code = 500
     error_code = "configuration_error"
 
 
 class ValidationError(RAGError):
     """请求负载未通过业务校验。"""
+
     status_code = 400
     error_code = "validation_error"
 
 
 class ModelNotConfiguredError(RAGError):
     """无法根据当前配置构建有效的模型客户端。配置缺失是永久性错误。"""
+
     status_code = 500
     error_code = "model_not_configured"
 
 
 class ModelConfigurationError(ModelNotConfiguredError):
     """模型提供者配置无效（缺少 API Key、端点非法等）。"""
+
     status_code = 500
     error_code = "model_configuration_error"
 
 
 class ModelInvocationError(RAGError):
     """模型调用在配置的重试次数后仍然失败。"""
+
     status_code = 502
     error_code = "model_invocation_error"
 
 
 class DocumentLoadError(RAGError):
     """文档无法打开或解码。"""
+
     status_code = 400
     error_code = "document_load_error"
 
 
 class IngestError(RAGError):
     """文档摄入流水线失败。"""
+
     status_code = 500
     error_code = "ingest_error"
 
 
 class RetrievalError(RAGError):
     """向量检索或重排失败。"""
+
     status_code = 502
     error_code = "retrieval_error"
 
 
 class AgentExecutionError(RAGError):
     """智能体因触发守卫或不可恢复的工具错误而停止。"""
+
     status_code = 502
     error_code = "agent_execution_error"
 
 
 class ToolExecutionError(RAGError):
     """智能体调用的工具执行失败（如参数不合法、外部 API 崩溃）。"""
+
     status_code = 500
     error_code = "tool_execution_error"
 
@@ -122,18 +132,21 @@ class ToolExecutionError(RAGError):
 
 class PermissionDeniedError(RAGError):
     """用户或租户无权访问请求的资源。"""
+
     status_code = 403
     error_code = "permission_denied"
 
 
 class ResourceNotFoundError(RAGError):
     """请求的租户、集合、文档或会话未找到。"""
+
     status_code = 404
     error_code = "resource_not_found"
 
 
 class CollectionCompatibilityError(RAGError):
     """向量集合与当前 Embedding 模型不兼容（维度不一致等）。"""
+
     status_code = 409
     error_code = "collection_incompatible"
 

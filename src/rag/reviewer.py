@@ -36,17 +36,15 @@ import typing
 
 from pydantic import BaseModel, Field
 
-from model.protocol import ChatModel, ChatRequest, ChatResponse
 from base.observability import get_logger
+from model.protocol import ChatModel, ChatRequest, ChatResponse
 from rag.roles import Blackboard, ReviewerRole
 
 logger = get_logger(__name__)
 
 _SEVERITIES = {"blocking", "warning", "info"}
 _CITATION_PATTERN = re.compile(r"\[(\d+)\]")
-_REFUSAL_PATTERN = re.compile(
-    r"无法确认|无法回答|无法找到|没有可访问|没有可用于|暂无|未找到"
-)
+_REFUSAL_PATTERN = re.compile(r"无法确认|无法回答|无法找到|没有可访问|没有可用于|暂无|未找到")
 
 
 class ReviewIssue(BaseModel):
@@ -93,10 +91,7 @@ class ReviewReport(BaseModel):
         规则：只要存在一条 "blocking 且标注为可重试" 的问题，就触发重试。
         这是为了避免空答案之类不可恢复的问题让 harness 无谓重试烧钱。
         """
-        return any(
-            issue.severity == "blocking" and issue.retryable
-            for issue in self.issues
-        )
+        return any(issue.severity == "blocking" and issue.retryable for issue in self.issues)
 
     def to_dict(self) -> dict[str, typing.Any]:
         return {
@@ -145,9 +140,7 @@ class AnswerReviewer:
 
         if self._model is not None and stripped_answer:
             try:
-                report = self._review_with_llm(
-                    question, stripped_answer, evidence_items
-                )
+                report = self._review_with_llm(question, stripped_answer, evidence_items)
                 if report is not None:
                     return report
                 logger.warning("LLM 审核输出无法解析，降级为规则审核。")
@@ -155,9 +148,7 @@ class AnswerReviewer:
                 logger.warning(f"LLM 审核失败，降级为规则审核 | error={exc!s}")
 
         try:
-            return self._review_with_rules(
-                question, stripped_answer, evidence_items
-            )
+            return self._review_with_rules(question, stripped_answer, evidence_items)
         except Exception as exc:
             logger.exception(f"规则审核意外失败 | error={exc!s}")
             return ReviewReport(
@@ -184,12 +175,8 @@ class AnswerReviewer:
         """调用模型审核；模型输出无法解析为 JSON 时返回 None。"""
         # Pyright 无法跨方法追踪 self._model 的窄化，显式断言
         assert self._model is not None, "_review_with_llm 需要已配置的模型"
-        prompt = self._role.build_prompt(
-            _blackboard_for(question, answer, evidence_items)
-        )
-        response = self._model.invoke(
-            ChatRequest(messages=[{"role": "user", "content": prompt}], tools=[])
-        )
+        prompt = self._role.build_prompt(_blackboard_for(question, answer, evidence_items))
+        response = self._model.invoke(ChatRequest(messages=[{"role": "user", "content": prompt}], tools=[]))
         report = _parse_review_response(response)
         if report is None:
             return None
@@ -236,18 +223,13 @@ class AnswerReviewer:
         else:
             cited_indices = {int(ref) for ref in _CITATION_PATTERN.findall(answer)}
             valid_indices = range(1, len(evidence_items) + 1)
-            out_of_range = sorted(
-                ref for ref in cited_indices if ref not in valid_indices
-            )
+            out_of_range = sorted(ref for ref in cited_indices if ref not in valid_indices)
             if out_of_range:
                 issues.append(
                     ReviewIssue(
                         code="citation_out_of_range",
                         severity="blocking",
-                        message=(
-                            f"答案引用了不存在的编号 {out_of_range}，"
-                            f"有效范围是 1..{len(evidence_items)}。"
-                        ),
+                        message=(f"答案引用了不存在的编号 {out_of_range}，有效范围是 1..{len(evidence_items)}。"),
                         suggestion="修正引用编号，使其与证据序号一致。",
                         retryable=True,
                     )
@@ -324,9 +306,7 @@ def _parse_review_response(response: ChatResponse) -> ReviewReport | None:
             )
         )
 
-    approved = bool(data.get("approved", False)) and not any(
-        issue.severity == "blocking" for issue in issues
-    )
+    approved = bool(data.get("approved", False)) and not any(issue.severity == "blocking" for issue in issues)
     return ReviewReport(
         approved=approved,
         issues=issues,

@@ -5,7 +5,6 @@ from __future__ import annotations
 import typing
 from abc import ABC, abstractmethod
 
-from base.exceptions import ToolExecutionError
 from rag.tool_types import ToolContext, ToolSpec
 
 

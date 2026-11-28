@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import typing
+
 from pydantic import BaseModel, Field
 
 from rag.vector_store import VectorRecord

@@ -9,15 +9,16 @@ from .types import Candidate
 
 class ResultFuser(abc.ABC):
     """把多路、多查询的候选合并成一个有序的顶级列表。"""
+
     name: str = "abstract"
 
     @abc.abstractmethod
-    def fuse(self, candidates: list[Candidate], *, top_k: int) -> list[Candidate]:
-        ...
+    def fuse(self, candidates: list[Candidate], *, top_k: int) -> list[Candidate]: ...
 
 
 class ReciprocalRankFusion(ResultFuser):
     """倒数排名融合（RRF）。"""
+
     name = "rrf"
 
     def __init__(self, k: int = 60) -> None:
@@ -45,6 +46,7 @@ class ReciprocalRankFusion(ResultFuser):
 
 class ScoreWeightedFuser(ResultFuser):
     """分数加权融合。"""
+
     name = "weighted"
 
     def __init__(self, weights: dict[str, float] | None = None) -> None:
@@ -77,6 +79,7 @@ class DeduplicatingFuser(ResultFuser):
     strategy 循环" 展开候选，因此排序实际由 strategies 的配置顺序决定——
     排在前面的通道优先。适合"信任某一路"的场景。
     """
+
     name = "dedupe"
 
     def fuse(self, candidates: list[Candidate], *, top_k: int) -> list[Candidate]:

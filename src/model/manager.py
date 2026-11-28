@@ -17,7 +17,7 @@ if typing.TYPE_CHECKING:  # 仅用于类型检查
 ProviderFactory = typing.Callable[["ModelChatSettings"], ChatModel]
 
 
-def create_chat_model(settings: "ModelChatSettings") -> ChatModel:
+def create_chat_model(settings: ModelChatSettings) -> ChatModel:
     """
     根据已验证的配置构建聊天模型。
 

@@ -33,9 +33,9 @@ class ModelRoute:
     def __init__(
         self,
         use_case: str,
-        primary: "ChatModel",
+        primary: ChatModel,
         primary_name: str,
-        secondaries: list[tuple[str, "ChatModel"]],
+        secondaries: list[tuple[str, ChatModel]],
     ) -> None:
         self.use_case = use_case
         self.primary = primary
@@ -51,7 +51,7 @@ class ModelRoute:
         *,
         max_attempts_per_provider: int = 1,
         max_total_attempts: int | None = None,
-    ) -> "FallbackExecutor":
+    ) -> FallbackExecutor:
         """使用解析后的模型链创建 Fallback 执行器。"""
         from model.fallback import FallbackExecutor
 
@@ -62,12 +62,13 @@ class ModelRoute:
             max_total_attempts=max_total_attempts,
         )
 
+
 class ModelRouter:
     """解析用例到模型链，不负责实际调用。"""
 
     def __init__(self, configuration: ModelRouterSettings) -> None:
         self._configuration = configuration
-        self._cache: dict[str, "ChatModel"] = {}
+        self._cache: dict[str, ChatModel] = {}
         # 线程锁保护模型缓存，防止并发实例化
         self._cache_lock = threading.Lock()
 
@@ -75,7 +76,7 @@ class ModelRouter:
     def configuration(self) -> ModelRouterSettings:
         return self._configuration
 
-    def get_model(self, name: str) -> "ChatModel":
+    def get_model(self, name: str) -> ChatModel:
         """按配置的名称返回缓存的模型实例。"""
         # 快速路径：dict.get 原子读取，避免 clear_cache 的 KeyError 竞态
         cached = self._cache.get(name)
@@ -103,6 +104,7 @@ class ModelRouter:
             model = create_chat_model(entry.to_provider_settings())
             self._cache[name] = model
             return model
+
     def route(self, use_case: str | None = None) -> ModelRoute:
         """为业务用例解析模型链。"""
         target_use_case = use_case or self._configuration.default_use_case
@@ -115,7 +117,7 @@ class ModelRouter:
             )
 
         primary = self.get_model(binding.primary)
-        secondaries: list[tuple[str, "ChatModel"]] = []
+        secondaries: list[tuple[str, ChatModel]] = []
         for fallback_name in binding.fallbacks:
             secondaries.append((fallback_name, self.get_model(fallback_name)))
 

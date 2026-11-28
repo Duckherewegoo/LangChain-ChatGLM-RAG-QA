@@ -3,6 +3,7 @@
 所有配置类与加载函数由 settings.py 定义，本包仅负责统一导出。
 """
 
+from base.exceptions import ConfigurationError
 from settings.settings import (
     AgentSettings,
     ApiSettings,
@@ -21,8 +22,6 @@ from settings.settings import (
     VectorStoreSettings,
     load_settings,
 )
-
-from base.exceptions import ConfigurationError
 
 __all__ = [
     "AgentSettings",

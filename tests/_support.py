@@ -9,9 +9,11 @@
 from __future__ import annotations
 
 import typing
-from collections.abc import Sequence
 
-from model.protocol import ChatModel, ChatRequest, ChatResponse
+from model.protocol import ChatRequest, ChatResponse
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 class FakeChatModel:
@@ -38,14 +40,12 @@ class FakeChatModel:
             )
         ]
 
-    def bind_tools(self, tools: Sequence[dict[str, typing.Any]]) -> "FakeChatModel":
+    def bind_tools(self, tools: Sequence[dict[str, typing.Any]]) -> FakeChatModel:
         self.tools = [dict(item) for item in tools]
         return self
 
     def invoke(self, request: ChatRequest) -> ChatResponse:
-        self.tool_calls.append(
-            {"messages": list(request.messages), "tools": list(self.tools)}
-        )
+        self.tool_calls.append({"messages": list(request.messages), "tools": list(self.tools)})
         if self.responses:
             return self.responses.pop(0)
         return ChatResponse(

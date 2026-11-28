@@ -40,9 +40,7 @@ class FakeChatModel:
     async def ainvoke(self, request: ChatRequest) -> ChatResponse:
         return self.invoke(request)
 
-    def bind_tools(
-        self, tools: typing.Sequence[dict[str, typing.Any]]
-    ) -> "FakeChatModel":
+    def bind_tools(self, tools: typing.Sequence[dict[str, typing.Any]]) -> FakeChatModel:
         return self
 
 

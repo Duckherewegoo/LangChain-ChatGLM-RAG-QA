@@ -13,8 +13,8 @@ import typing
 
 from pydantic import BaseModel, Field
 
-from model.protocol import ChatModel, ChatRequest, ChatResponse
 from base.observability import get_logger
+from model.protocol import ChatModel, ChatRequest, ChatResponse
 
 if typing.TYPE_CHECKING:  # 仅用于类型检查
     from collections.abc import Iterable
@@ -42,9 +42,7 @@ class FallbackResult(BaseModel):
     succeeded: bool = False
     attempts: list[FallbackAttempt] = Field(default_factory=list)
     final_error: str | None = None
-    error_types: list[str] = Field(
-        default_factory=list, description="所有失败尝试的错误类型，去重保序"
-    )
+    error_types: list[str] = Field(default_factory=list, description="所有失败尝试的错误类型，去重保序")
 
     def summary(self) -> dict[str, typing.Any]:
         """返回用于日志和诊断的可序列化摘要。"""
@@ -111,7 +109,7 @@ class FallbackExecutor:
                 # 👇 核心修复：不可重试错误，直接中断整个链路
                 if not attempt.retryable:
                     return _finalize(result)
-                    
+
                 if attempt_index < self._max_attempts - 1:
                     time.sleep(_backoff_seconds(attempt_index))
 
@@ -137,11 +135,12 @@ class FallbackExecutor:
                 # 👇 核心修复：不可重试错误，直接中断整个链路
                 if not attempt.retryable:
                     return _finalize(result)
-                    
+
                 if attempt_index < self._max_attempts - 1:
                     await asyncio.sleep(_backoff_seconds(attempt_index))
 
         return _finalize(result)
+
     async def ainvoke(self, request: ChatRequest) -> FallbackResult:
         """在回退链上异步执行请求。"""
         result = FallbackResult()
@@ -180,9 +179,7 @@ class FallbackExecutor:
         except Exception as exc:
             return self._record_failure(model, exc, started, attempt_index)
 
-    async def _try_once_async(
-        self, model: ChatModel, request: ChatRequest, attempt_index: int
-    ) -> FallbackAttempt:
+    async def _try_once_async(self, model: ChatModel, request: ChatRequest, attempt_index: int) -> FallbackAttempt:
         started = time.perf_counter()
         try:
             response = await model.ainvoke(request)
@@ -197,9 +194,7 @@ class FallbackExecutor:
             return self._record_failure(model, exc, started, attempt_index)
 
     @staticmethod
-    def _record_failure(
-        model: ChatModel, exc: BaseException, started: float, attempt_index: int
-    ) -> FallbackAttempt:
+    def _record_failure(model: ChatModel, exc: BaseException, started: float, attempt_index: int) -> FallbackAttempt:
         # 局部导入防止顶层的循环依赖
         from model.errors import classify_model_error
 
@@ -229,14 +224,12 @@ class FallbackExecutor:
 
 def _backoff_seconds(attempt_index: int) -> float:
     """指数退避：1s、2s、4s，封顶 4s。"""
-    return min(2.0 ** attempt_index, 4.0)
+    return min(2.0**attempt_index, 4.0)
 
 
 def _finalize(result: FallbackResult) -> FallbackResult:
     """收尾：计算 final_error 与 error_types。"""
-    result.final_error = (
-        result.attempts[-1].error_message if result.attempts else "无可用模型"
-    )
+    result.final_error = result.attempts[-1].error_message if result.attempts else "无可用模型"
     seen: list[str] = []
     for attempt in result.attempts:
         if attempt.status != "success" and attempt.error_type and attempt.error_type not in seen:

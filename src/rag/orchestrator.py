@@ -25,8 +25,8 @@ import uuid
 from pydantic import BaseModel, Field
 
 from base.exceptions import AgentExecutionError, ValidationError
-from model.protocol import ChatRequest, ChatResponse
 from base.observability import get_logger
+from model.protocol import ChatRequest, ChatResponse
 from rag.agent_events import AgentAuditTrail, AgentEventType
 from rag.reviewer import AnswerReviewer, ReviewReport
 from rag.roles import (
@@ -107,17 +107,11 @@ class AgentOrchestrator:
         self._reviewer = reviewer
         self._agent_settings = agent_settings or AgentSettings()
         self._guardrails_settings = guardrails_settings or GuardrailsSettings()
-        self._guardrails = Guardrails(
-            self._guardrails_settings, agent_settings=self._agent_settings
-        )
+        self._guardrails = Guardrails(self._guardrails_settings, agent_settings=self._agent_settings)
         self._definition = definition or enterprise_qa_definition()
 
-        self._roles: dict[str, Role] = {
-            role.definition.name: role for role in self._definition.roles
-        }
-        self._registry = registry or ToolRegistry(
-            sources=[LocalToolSource()], allowed_tools=[]
-        )
+        self._roles: dict[str, Role] = {role.definition.name: role for role in self._definition.roles}
+        self._registry = registry or ToolRegistry(sources=[LocalToolSource()], allowed_tools=[])
 
     def run(self, request: OrchestratorRequest) -> OrchestratorResponse:
         blackboard = self._init_blackboard(request)
@@ -155,9 +149,7 @@ class AgentOrchestrator:
                 details={"request_id": request.request_id},
             ) from exc
 
-        response = self._build_response(
-            request, blackboard, trail, time.perf_counter() - start_time
-        )
+        response = self._build_response(request, blackboard, trail, time.perf_counter() - start_time)
         trail.complete()
         return response
 
@@ -173,9 +165,7 @@ class AgentOrchestrator:
 
         review_config = self._agent_settings.review
         if not review_config.enabled:
-            blackboard.review = ReviewReport(
-                approved=True, summary="审核已禁用。", strategy="disabled"
-            )
+            blackboard.review = ReviewReport(approved=True, summary="审核已禁用。", strategy="disabled")
             blackboard.metadata["review_status"] = "skipped"
             trail.record_now(
                 event_type=AgentEventType.REVIEW_STARTED,
@@ -205,9 +195,7 @@ class AgentOrchestrator:
                 status="retry",
                 data={"round": review_attempt + 1, "issues": report.blocking},
             )
-            self._invoke_reasoner(
-                request, blackboard, trail, feedback=report.summary
-            )
+            self._invoke_reasoner(request, blackboard, trail, feedback=report.summary)
 
     def _invoke_retriever(
         self,
@@ -244,10 +232,7 @@ class AgentOrchestrator:
             )
             return
 
-        blackboard.evidence = [
-            self._document_to_evidence(document)
-            for document in retrieval_result.documents
-        ]
+        blackboard.evidence = [self._document_to_evidence(document) for document in retrieval_result.documents]
         trail.record_now(
             event_type=AgentEventType.RETRIEVAL,
             node="retriever",
@@ -367,10 +352,7 @@ class AgentOrchestrator:
                 f"执行角色 {role.definition.name!r} 时所有模型均调用失败。",
                 details={
                     "role": role.definition.name,
-                    "attempts": [
-                        {"provider": a.provider, "error": a.error_message}
-                        for a in execution_result.attempts
-                    ],
+                    "attempts": [{"provider": a.provider, "error": a.error_message} for a in execution_result.attempts],
                 },
             )
 
@@ -468,19 +450,10 @@ class AgentOrchestrator:
 def _refusal_message(blackboard: Blackboard) -> str:
     """生成拒答文案，按「无证据 / 有证据但审核拒绝」两种原因区分。"""
     if not blackboard.evidence:
-        return (
-            "当前没有可访问的授权文档能够回答该问题。"
-            "请确认文档已入库，或联系知识库管理员。"
-        )
+        return "当前没有可访问的授权文档能够回答该问题。请确认文档已入库，或联系知识库管理员。"
     if blackboard.review is not None and not blackboard.review.approved:
-        return (
-            "已检索到相关文档，但回答未通过审核，暂不提供该结论。"
-            "建议补充或缩小问题范围后重试。"
-        )
-    return (
-        "根据已授权知识库，无法找到足以回答该问题的证据。"
-        "建议补充相关文档或缩小问题范围。"
-    )
+        return "已检索到相关文档，但回答未通过审核，暂不提供该结论。建议补充或缩小问题范围后重试。"
+    return "根据已授权知识库，无法找到足以回答该问题的证据。建议补充相关文档或缩小问题范围。"
 
 
 def _snippet(text: str, max_length: int = 600) -> str:
@@ -490,9 +463,7 @@ def _snippet(text: str, max_length: int = 600) -> str:
     return normalized[:max_length] + ("…" if len(normalized) > max_length else "")
 
 
-def _build_citations(
-    evidence: list[dict[str, typing.Any]]
-) -> list[dict[str, typing.Any]]:
+def _build_citations(evidence: list[dict[str, typing.Any]]) -> list[dict[str, typing.Any]]:
     return [
         {
             "index": index + 1,

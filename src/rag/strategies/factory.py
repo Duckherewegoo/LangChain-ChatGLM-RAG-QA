@@ -5,8 +5,8 @@ from __future__ import annotations
 import typing
 
 from base.exceptions import ConfigurationError
-from model.protocol import ChatModel
 from base.observability import get_logger
+from model.protocol import ChatModel
 
 from .fusers import DeduplicatingFuser, ReciprocalRankFusion, ResultFuser, ScoreWeightedFuser
 from .rewriters import ExpansionRewriter, IdentityRewriter, LLMQueryRewriter, QueryRewriter
@@ -14,9 +14,7 @@ from .rewriters import ExpansionRewriter, IdentityRewriter, LLMQueryRewriter, Qu
 logger = get_logger(__name__)
 
 
-def create_query_rewriter(
-    config: dict[str, typing.Any] | None, *, model: ChatModel | None = None
-) -> QueryRewriter:
+def create_query_rewriter(config: dict[str, typing.Any] | None, *, model: ChatModel | None = None) -> QueryRewriter:
     """构造查询改写器；配置不合法或无 LLM 时退化为规则改写。"""
     config = dict(config or {})
     method = str(config.get("method", "expansion")).strip().lower()
@@ -33,9 +31,7 @@ def create_query_rewriter(
             try:
                 return LLMQueryRewriter(model, max_queries=max_queries)
             except Exception as exc:
-                logger.warning(
-                    "LLM 查询改写初始化失败，降级为规则扩展 | error=%s", exc
-                )
+                logger.warning("LLM 查询改写初始化失败，降级为规则扩展 | error=%s", exc)
 
     return ExpansionRewriter(max_queries)
 

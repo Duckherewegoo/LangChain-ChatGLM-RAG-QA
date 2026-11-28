@@ -7,14 +7,15 @@ import sys
 import time
 import typing
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 
 from loguru import logger as loguru_logger
 
 # Prometheus 指标（优雅降级）
 try:
-    from prometheus_client import Counter, Histogram, REGISTRY, generate_latest
+    from prometheus_client import REGISTRY, Counter, Histogram, generate_latest
+
     _PROMETHEUS_AVAILABLE = True
 except ImportError:
     Counter = None  # type: ignore
@@ -24,9 +25,7 @@ except ImportError:
     _PROMETHEUS_AVAILABLE = False
 
 # 请求上下文
-_REQUEST_CONTEXT: ContextVar[dict[str, typing.Any]] = ContextVar(
-    "request_context", default={}
-)
+_REQUEST_CONTEXT: ContextVar[dict[str, typing.Any]] = ContextVar("request_context", default={})
 
 # 指标注册表
 _METRIC_REGISTRY: dict[str, typing.Any] = {}
@@ -35,6 +34,7 @@ _METRIC_REGISTRY: dict[str, typing.Any] = {}
 # ============================================================
 # 日志配置（Loguru 接管一切）
 # ============================================================
+
 
 def _patch_log_record(record: dict[str, typing.Any]) -> None:
     """为所有日志记录注入动态字段。
@@ -61,9 +61,7 @@ class InterceptHandler(logging.Handler):
             depth += 1
 
         # 绑定原始 logger 名，让第三方日志的 module 字段有意义。
-        loguru_logger.bind(module=record.name).opt(
-            depth=depth, exception=record.exc_info
-        ).log(level, record.getMessage())
+        loguru_logger.bind(module=record.name).opt(depth=depth, exception=record.exc_info).log(level, record.getMessage())
 
 
 def configure_observability(log_level: str = "INFO", metrics_enabled: bool = True) -> None:
@@ -110,13 +108,16 @@ def get_logger(name: str | None = None) -> typing.Any:
 # 请求上下文
 # ============================================================
 
+
 def start_request(request_id: str | None = None) -> str:
     """为当前请求绑定关联标识符。"""
     value = request_id or uuid.uuid4().hex
-    _REQUEST_CONTEXT.set({
-        "request_id": value,
-        "start_time": time.perf_counter(),
-    })
+    _REQUEST_CONTEXT.set(
+        {
+            "request_id": value,
+            "start_time": time.perf_counter(),
+        }
+    )
     return value
 
 
@@ -148,6 +149,7 @@ def request_scope(request_id_value: str | None = None) -> typing.Iterator[str]:
 # Prometheus 指标
 # ============================================================
 
+
 def _create_metric(name: str, factory: typing.Callable[[], typing.Any]) -> typing.Any:
     if name in _METRIC_REGISTRY:
         return _METRIC_REGISTRY[name]
@@ -159,25 +161,20 @@ def _create_metric(name: str, factory: typing.Callable[[], typing.Any]) -> typin
 def _initialize_metrics() -> None:
     if not _PROMETHEUS_AVAILABLE:
         return
-    _create_metric("requests_total", lambda: Counter(
-        "rag_http_requests_total", "Total HTTP requests.", ["method", "endpoint", "status_code"]
-    ))
-    _create_metric("request_latency", lambda: Histogram(
-        "rag_http_request_duration_seconds", "HTTP request latency.", ["method", "endpoint"]
-    ))
+    _create_metric(
+        "requests_total",
+        lambda: Counter("rag_http_requests_total", "Total HTTP requests.", ["method", "endpoint", "status_code"]),
+    )
+    _create_metric(
+        "request_latency", lambda: Histogram("rag_http_request_duration_seconds", "HTTP request latency.", ["method", "endpoint"])
+    )
     # tenant_id 为高基数 label，生产环境应改为低基数维度（如 tenant_tier）。
-    _create_metric("retrieval_documents", lambda: Histogram(
-        "rag_retrieved_documents_total", "Documents retrieved per query.", ["tenant_id"]
-    ))
-    _create_metric("tool_calls_total", lambda: Counter(
-        "rag_agent_tool_calls_total", "Tool invocations.", ["tool", "status"]
-    ))
-    _create_metric("ingested_chunks", lambda: Counter(
-        "rag_ingested_chunks_total", "Chunks ingested.", ["source"]
-    ))
-    _create_metric("rerank_latency", lambda: Histogram(
-        "rag_rerank_duration_seconds", "Reranking latency."
-    ))
+    _create_metric(
+        "retrieval_documents", lambda: Histogram("rag_retrieved_documents_total", "Documents retrieved per query.", ["tenant_id"])
+    )
+    _create_metric("tool_calls_total", lambda: Counter("rag_agent_tool_calls_total", "Tool invocations.", ["tool", "status"]))
+    _create_metric("ingested_chunks", lambda: Counter("rag_ingested_chunks_total", "Chunks ingested.", ["source"]))
+    _create_metric("rerank_latency", lambda: Histogram("rag_rerank_duration_seconds", "Reranking latency."))
 
 
 def get_metric(name: str) -> typing.Any:
@@ -198,10 +195,8 @@ def metrics_available() -> bool:
 def shutdown_observability() -> None:
     if _PROMETHEUS_AVAILABLE and REGISTRY is not None:
         for metric in list(_METRIC_REGISTRY.values()):
-            try:
+            with suppress(KeyError, ValueError):
                 REGISTRY.unregister(metric)
-            except (KeyError, ValueError):
-                pass
     _METRIC_REGISTRY.clear()
     _REQUEST_CONTEXT.set({})
 
@@ -209,6 +204,7 @@ def shutdown_observability() -> None:
 # ============================================================
 # 计时器
 # ============================================================
+
 
 class timed:
     """同步/异步计时器，上报 Prometheus 指标。"""
@@ -219,29 +215,25 @@ class timed:
         self._started = 0.0
         self.elapsed = 0.0
 
-    def __enter__(self) -> "timed":
+    def __enter__(self) -> timed:
         self._started = time.perf_counter()
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
         self.elapsed = time.perf_counter() - self._started
         if self._metric is not None:
-            try:
+            with suppress(Exception):
                 self._metric.labels(**self._labels).observe(self.elapsed)
-            except Exception:
-                pass
 
-    async def __aenter__(self) -> "timed":
+    async def __aenter__(self) -> timed:
         self._started = time.perf_counter()
         return self
 
     async def __aexit__(self, exc_type, exc, tb) -> None:
         self.elapsed = time.perf_counter() - self._started
         if self._metric is not None:
-            try:
+            with suppress(Exception):
                 self._metric.labels(**self._labels).observe(self.elapsed)
-            except Exception:
-                pass
 
 
 __all__ = [

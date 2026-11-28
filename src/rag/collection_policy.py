@@ -15,7 +15,6 @@ from pydantic import BaseModel
 
 from base.exceptions import CollectionCompatibilityError, ConfigurationError
 
-
 if typing.TYPE_CHECKING:  # 仅用于类型检查
     from model.embedding import EmbeddingModel
     from settings import VectorStoreSettings

@@ -6,8 +6,8 @@ import abc
 import json
 import typing
 
-from model.protocol import ChatModel, ChatRequest
 from base.observability import get_logger
+from model.protocol import ChatModel, ChatRequest
 
 from .types import QueryRewrite
 
@@ -20,15 +20,16 @@ class QueryRewriter(abc.ABC):
     history 参数预留给未来多轮指代改写（如"它的配置呢"）。当前所有实现
     均忽略 history；LLMQueryRewriter 的 prompt 未注入历史对话。
     """
+
     name: str = "abstract"
 
     @abc.abstractmethod
-    def rewrite(self, question: str, *, history: list[dict[str, str]] | None = None) -> QueryRewrite:
-        ...
+    def rewrite(self, question: str, *, history: list[dict[str, str]] | None = None) -> QueryRewrite: ...
 
 
 class IdentityRewriter(QueryRewriter):
     """原样返回。作为默认实现，确保关闭改写时行为不变。"""
+
     name = "identity"
 
     def rewrite(self, question: str, *, history: list[dict[str, str]] | None = None) -> QueryRewrite:
@@ -49,6 +50,7 @@ class ExpansionRewriter(QueryRewriter):
     无分隔符且无可剥前缀时，行为与 IdentityRewriter 等价，
     返回 method="identity"（而非误导性的 "expansion"）。
     """
+
     name = "expansion"
 
     def __init__(self, max_expansions: int = 2) -> None:
@@ -68,12 +70,10 @@ class ExpansionRewriter(QueryRewriter):
         # 循环剥离前缀，支持复合前缀（如"请问如何配置"→"配置"）。
         stripped = base
         while True:
-            matched_prefix = next(
-                (p for p in _QUESTION_PREFIXES if stripped.startswith(p)), None
-            )
+            matched_prefix = next((p for p in _QUESTION_PREFIXES if stripped.startswith(p)), None)
             if matched_prefix is None:
                 break
-            stripped = stripped[len(matched_prefix):].lstrip()
+            stripped = stripped[len(matched_prefix) :].lstrip()
         if stripped and stripped != base:
             expansions.append(stripped)
 
@@ -99,6 +99,7 @@ class ExpansionRewriter(QueryRewriter):
 
 class LLMQueryRewriter(QueryRewriter):
     """用 LLM 做多查询改写（Multi-Query Retrieval）。"""
+
     name = "llm"
 
     def __init__(self, model: ChatModel, *, max_queries: int = 3) -> None:
@@ -116,26 +117,18 @@ class LLMQueryRewriter(QueryRewriter):
         prompt = (
             "你是一个检索查询优化器。把用户问题改写成若干独立的检索查询，"
             "每个查询对应一个独立的信息需求，措辞贴近企业内部文档。\n"
-            "只输出 JSON：{\"queries\": [\"查询1\", \"查询2\"]}，不要解释。\n\n"
+            '只输出 JSON：{"queries": ["查询1", "查询2"]}，不要解释。\n\n'
             f"用户问题：{base}"
         )
         try:
             # 直接使用统一的 ChatRequest 协议
-            response = self._model.invoke(
-                ChatRequest(messages=[{"role": "user", "content": prompt}], tools=[])
-            )
+            response = self._model.invoke(ChatRequest(messages=[{"role": "user", "content": prompt}], tools=[]))
         except Exception as exc:
-            logger.warning(
-                "LLM 查询改写失败，降级为规则改写 | error=%s", exc
-            )
+            logger.warning("LLM 查询改写失败，降级为规则改写 | error=%s", exc)
             return self._fallback.rewrite(base)
 
         parsed = _extract_json_list(response.content)
-        queries = [
-            str(item).strip()
-            for item in parsed
-            if str(item).strip() and str(item).strip() != base
-        ][: self._max]
+        queries = [str(item).strip() for item in parsed if str(item).strip() and str(item).strip() != base][: self._max]
         if not queries:
             return self._fallback.rewrite(base)
         return QueryRewrite(original=base, rewritten=queries[0], queries=queries, method="llm")

@@ -45,7 +45,7 @@ class ModelRoutingEntry(BaseModel):
 
     capabilities: ModelCapabilitySettings = Field(default_factory=ModelCapabilitySettings)
 
-    def to_provider_settings(self) -> "ModelChatSettings":
+    def to_provider_settings(self) -> ModelChatSettings:
         """转换为具体厂商可用的底层 ModelChatSettings。
 
         采用局部导入以避免 routing_types -> settings -> routing_types 的循环导入。
@@ -92,20 +92,14 @@ class ModelRouterSettings(BaseModel):
         """校验用例绑定的有效性。"""
         for binding_key, binding in self.use_cases.items():
             if binding_key != binding.use_case:
-                raise ValueError(
-                    f"用例字典的键 {binding_key!r} 与内部定义的 use_case {binding.use_case!r} 不一致。"
-                )
+                raise ValueError(f"用例字典的键 {binding_key!r} 与内部定义的 use_case {binding.use_case!r} 不一致。")
 
             for reference in [binding.primary, *binding.fallbacks]:
                 if reference not in self.models:
-                    raise ValueError(
-                        f"用例 {binding.use_case!r} 引用了未定义的模型 {reference!r}。"
-                    )
+                    raise ValueError(f"用例 {binding.use_case!r} 引用了未定义的模型 {reference!r}。")
 
         if self.use_cases and self.default_use_case not in self.use_cases:
-            raise ValueError(
-                f"默认用例 {self.default_use_case!r} 未在 use_cases 中找到绑定。"
-            )
+            raise ValueError(f"默认用例 {self.default_use_case!r} 未在 use_cases 中找到绑定。")
         if self.models and not self.use_cases:
             raise ValueError("已配置 models 但未配置 use_cases，模型将无法被路由。")
         return self
@@ -122,9 +116,7 @@ class ModelEmbeddingSettings(BaseModel):
     model_name: str = Field(default="BAAI/bge-small-zh-v1.5", min_length=1)
     device: str = Field(default="cpu", min_length=1)
     batch_size: int = Field(default=32, gt=0, le=512)
-    normalize: bool = Field(
-        default=True, description="是否对向量进行 L2 归一化以适配余弦相似度计算。"
-    )
+    normalize: bool = Field(default=True, description="是否对向量进行 L2 归一化以适配余弦相似度计算。")
 
 
 __all__ = [

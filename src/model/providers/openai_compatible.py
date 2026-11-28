@@ -16,6 +16,7 @@ import typing
 
 import httpx
 
+from base.observability import get_logger
 from model.errors import (
     ModelAPIConnectionError,
     ModelAuthenticationError,
@@ -26,7 +27,6 @@ from model.errors import (
     ModelTimeoutError,
 )
 from model.protocol import ChatModel, ChatRequest, ChatResponse
-from base.observability import get_logger
 
 if typing.TYPE_CHECKING:  # 仅用于类型检查
     from settings import ModelChatSettings
@@ -253,6 +253,7 @@ class _OpenAICompatibleChatModel:
 
 class OpenAICompatibleChatModel(_OpenAICompatibleChatModel):
     """兼容 OpenAI 适配器的公开别名。"""
+
     name = "openai_compatible"
 
 

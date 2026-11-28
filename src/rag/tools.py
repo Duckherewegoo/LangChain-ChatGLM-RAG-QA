@@ -43,6 +43,7 @@ _INJECTION_PATTERNS = [
 
 class AgentBudgetExceeded(AgentExecutionError):
     """智能体超出执行预算时抛出。"""
+
     status_code = 429
     error_code = "agent_budget_exceeded"
 
@@ -153,10 +154,7 @@ class ToolRegistry:
         """当前白名单的 OpenAI 兼容工具定义。"""
         specs = self._resolve_specs()
         visible = self.allowed_names()
-        return [
-            {"type": "function", "function": {"name": name, **specs[name].input_schema}}
-            for name in visible
-        ]
+        return [{"type": "function", "function": {"name": name, **specs[name].input_schema}} for name in visible]
 
     def get(self, name: str) -> ToolHandler:
         """返回 name 的可调用对象，强制执行注册和白名单检查。"""
@@ -202,13 +200,11 @@ class ToolRegistry:
         self.close()
 
 
-def create_rag_tool_registry(service: "RAGService") -> ToolRegistry:
+def create_rag_tool_registry(service: RAGService) -> ToolRegistry:
     """创建一个包含检索和引用工具的注册表。"""
     local = LocalToolSource()
 
-    def retrieve_knowledge(
-        arguments: dict[str, typing.Any], context: ToolContext
-    ) -> dict[str, typing.Any]:
+    def retrieve_knowledge(arguments: dict[str, typing.Any], context: ToolContext) -> dict[str, typing.Any]:
         from rag.service import AnswerRequest
 
         safe_arguments = dict(arguments or {})
@@ -266,9 +262,8 @@ def create_rag_tool_registry(service: "RAGService") -> ToolRegistry:
             "document_count": len(result.documents),
             "documents": [_document_summary(document) for document in result.documents],
         }
-    def list_sources(
-        arguments: dict[str, typing.Any], context: ToolContext
-    ) -> dict[str, typing.Any]:
+
+    def list_sources(arguments: dict[str, typing.Any], context: ToolContext) -> dict[str, typing.Any]:
         from rag.service import AnswerRequest
 
         query = str(arguments.get("query", "")).strip()
@@ -284,9 +279,7 @@ def create_rag_tool_registry(service: "RAGService") -> ToolRegistry:
         sources = list(dict.fromkeys(doc.source for doc in result.documents if doc.source))
         return {"sources": sources, "count": len(result.documents)}
 
-    def summarize_citations(
-        arguments: dict[str, typing.Any], context: ToolContext
-    ) -> dict[str, typing.Any]:
+    def summarize_citations(arguments: dict[str, typing.Any], context: ToolContext) -> dict[str, typing.Any]:
         evidence = arguments.get("documents") or []
         if not isinstance(evidence, list):
             raise ValidationError("summarize_citations 需要 documents 数组。")
@@ -365,7 +358,7 @@ class Guardrails:
 
     def __init__(
         self,
-        guardrails_settings: "GuardrailsSettings",
+        guardrails_settings: GuardrailsSettings,
         agent_settings: typing.Any | None = None,
     ) -> None:
         self._guardrails_settings = guardrails_settings
@@ -374,11 +367,7 @@ class Guardrails:
     @property
     def budget_settings(self) -> typing.Any:
         """预算相关的设置优先从 agent_settings 获取。"""
-        return (
-            self._agent_settings
-            if self._agent_settings is not None
-            else self._guardrails_settings
-        )
+        return self._agent_settings if self._agent_settings is not None else self._guardrails_settings
 
     def check_question(self, question: str) -> str:
         """清理问题并拒绝明显的提示词注入。"""

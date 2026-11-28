@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Iterable
+from typing import TYPE_CHECKING
 
 from base.exceptions import DocumentLoadError, IngestError
 from base.observability import get_logger
@@ -14,6 +14,8 @@ from .loaders import DocumentLoader
 from .types import IngestStatistics
 
 if TYPE_CHECKING:  # 仅用于类型检查，避免运行时循环 import
+    from collections.abc import Iterable
+
     from model import EmbeddingModel
     from rag.strategies.retrievers import BM25Index
     from rag.vector_store import VectorStore
@@ -31,11 +33,11 @@ class IngestPipeline:
         self,
         loader: DocumentLoader,
         chunker: DocumentChunker,
-        vector_store: "VectorStore",
+        vector_store: VectorStore,
         *,
         # 可选：不注入时关键词检索分支永远返回空（P0-5 未修复状态）。
         # 注入后 ingest / remove 会同步维护 keyword 索引。
-        keyword_index: "BM25Index | None" = None,
+        keyword_index: BM25Index | None = None,
     ) -> None:
         self._loader = loader
         self._chunker = chunker
@@ -49,7 +51,7 @@ class IngestPipeline:
         tenant_id: str = "default",
         owner_id: str | None = None,
         # embedder 作为方法参数而非构造参数：容器复用同一实例，测试可替换。
-        embedder: "EmbeddingModel",
+        embedder: EmbeddingModel,
         title: str | None = None,
         tags: Iterable[str] | None = None,
     ) -> IngestStatistics:
@@ -75,9 +77,7 @@ class IngestPipeline:
         # 多次迭代时第二次拿到空。空列表 / None 统一为 None。
         tags = tuple(tags) if tags else None
 
-        files = (
-            self._loader.scan(path) if os.path.isdir(path) else [os.path.abspath(path)]
-        )
+        files = self._loader.scan(path) if os.path.isdir(path) else [os.path.abspath(path)]
         if not files:
             raise IngestError(f"路径下未发现支持的文档: {path}")
 
@@ -120,9 +120,7 @@ class IngestPipeline:
             if not chunks:
                 # 空文档（如全为图片 / 二进制）不应静默跳过：调用方需要区分
                 # "全空"与"正常"，否则 errors=[] + chunks_stored=0 无法解读。
-                errors.append(
-                    {"path": str(file_path), "stage": "chunk", "error": "no chunks produced"}
-                )
+                errors.append({"path": str(file_path), "stage": "chunk", "error": "no chunks produced"})
                 continue
 
             # 切分成功即计入 chunks_created；与"成功存储"分开统计，
@@ -152,9 +150,7 @@ class IngestPipeline:
                 continue
 
             total_stored += stored
-            logger.info(
-                "文档摄入成功 | path=%s | chunks=%d", file_path, len(chunks)
-            )
+            logger.info("文档摄入成功 | path=%s | chunks=%d", file_path, len(chunks))
 
             # 关键词索引同步写入。失败不视为整批失败：向量侧已落库，调用方
             # 通过 errors[stage="keyword"] 感知不一致，由对账/重新 ingest 修复。
@@ -162,9 +158,7 @@ class IngestPipeline:
                 try:
                     self._keyword_index.add(self._to_keyword_documents(records))
                 except Exception as exc:
-                    self._record_error(
-                        errors, file_path, "keyword", exc, "关键词索引写入失败"
-                    )
+                    self._record_error(errors, file_path, "keyword", exc, "关键词索引写入失败")
 
         return IngestStatistics(
             document_id=result_document_id,
@@ -193,13 +187,10 @@ class IngestPipeline:
         removed = self._vector_store.delete_by_document(document_id, tenant_id)
         if self._keyword_index is not None:
             try:
-                kw_removed = self._keyword_index.remove_by_document(
-                    document_id, tenant_id
-                )
+                kw_removed = self._keyword_index.remove_by_document(document_id, tenant_id)
                 if kw_removed != removed:
                     logger.warning(
-                        "向量与关键词删除数量不一致 | document_id=%s | "
-                        "vector_removed=%d | keyword_removed=%d",
+                        "向量与关键词删除数量不一致 | document_id=%s | vector_removed=%d | keyword_removed=%d",
                         document_id,
                         removed,
                         kw_removed,
@@ -214,7 +205,7 @@ class IngestPipeline:
 
     @staticmethod
     def _to_keyword_documents(
-        records: Iterable["object"],
+        records: Iterable[object],
     ) -> list[RetrievedDocument]:
         """把 VectorRecord 列表转换为 RetrievedDocument 列表，供 BM25 索引使用。
 

@@ -54,7 +54,9 @@ def _retrieval_tool_registry():
                     "score": 0.9,
                     "content": "年假需提前申请。",
                 }
-            ] if visible else [],
+            ]
+            if visible
+            else [],
         }
 
     local.register(

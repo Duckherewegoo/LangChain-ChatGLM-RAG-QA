@@ -23,6 +23,7 @@ _CANDIDATE_CONTENT_LIMIT = 500
 
 class RetrievalContext(RetrievedContext):
     """带策略审计信息的检索上下文。"""
+
     rewrite: QueryRewrite = Field(default_factory=lambda: QueryRewrite(original="", rewritten=""))
     candidates: list[Candidate] = Field(default_factory=list)
     strategy_notes: list[dict[str, typing.Any]] = Field(default_factory=list)
@@ -39,8 +40,12 @@ class HybridRetrieval:
     """编排查询改写、多路召回与结果融合。"""
 
     def __init__(
-        self, rewriter: QueryRewriter, strategies: typing.Sequence[tuple[str, RetrievalStrategy]],
-        fuser: ResultFuser, *, per_query_top_k: int = 20,
+        self,
+        rewriter: QueryRewriter,
+        strategies: typing.Sequence[tuple[str, RetrievalStrategy]],
+        fuser: ResultFuser,
+        *,
+        per_query_top_k: int = 20,
     ) -> None:
         if not strategies:
             raise ValueError("HybridRetrieval 至少需要一条检索通道。")
@@ -58,8 +63,13 @@ class HybridRetrieval:
         return self._fuser
 
     def retrieve(
-        self, question: str, *, tenant_id: str = "default", top_k: int = 8,
-        allowed_sources: typing.Sequence[str] | None = None, owner_id: str | None = None,
+        self,
+        question: str,
+        *,
+        tenant_id: str = "default",
+        top_k: int = 8,
+        allowed_sources: typing.Sequence[str] | None = None,
+        owner_id: str | None = None,
     ) -> RetrievalContext:
         """执行完整链路：改写 -> 多路召回 -> 融合。"""
         rewrite = self._rewriter.rewrite(question)
@@ -71,8 +81,11 @@ class HybridRetrieval:
         for query in queries:
             for label, strategy in self._strategies:
                 candidates = strategy.retrieve(
-                    query, tenant_id=tenant_id, top_k=self._per_query_top_k,
-                    allowed_sources=allowed_sources, owner_id=owner_id,
+                    query,
+                    tenant_id=tenant_id,
+                    top_k=self._per_query_top_k,
+                    allowed_sources=allowed_sources,
+                    owner_id=owner_id,
                 )
                 per_query.append({"query": query, "strategy": label, "candidate_count": len(candidates)})
                 all_candidates.extend(candidates)
@@ -97,9 +110,7 @@ class HybridRetrieval:
         return context
 
 
-def _snippet_candidates(
-    candidates: list[Candidate], *, max_chars: int = _CANDIDATE_CONTENT_LIMIT
-) -> list[Candidate]:
+def _snippet_candidates(candidates: list[Candidate], *, max_chars: int = _CANDIDATE_CONTENT_LIMIT) -> list[Candidate]:
     """复制候选，把 document.content 截断到 max_chars。
 
     仅作用于审计字段 RetrievalContext.candidates；由 fuser 产出的
@@ -112,9 +123,7 @@ def _snippet_candidates(
         if len(content) <= max_chars:
             truncated.append(candidate)
             continue
-        document = candidate.document.model_copy(
-            update={"content": content[:max_chars] + "…"}
-        )
+        document = candidate.document.model_copy(update={"content": content[:max_chars] + "…"})
         truncated.append(
             Candidate(
                 document=document,

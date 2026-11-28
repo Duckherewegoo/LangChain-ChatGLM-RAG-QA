@@ -8,8 +8,8 @@ from contextlib import nullcontext
 from pydantic import BaseModel
 
 from base.exceptions import RetrievalError, ValidationError
-from model.embedding import EmbeddingModel
 from base.observability import get_logger, get_metric
+from model.embedding import EmbeddingModel
 from rag.reranker import Reranker, create_reranker
 from rag.types import RetrievedContext, RetrievedDocument
 
@@ -41,9 +41,7 @@ class RetrievalPipeline:
         self._store = vector_store
         self._embedder = embedder
         self._settings = settings
-        self._reranker = reranker or create_reranker(
-            settings.rerank.enabled, settings.rerank.model_name
-        )
+        self._reranker = reranker or create_reranker(settings.rerank.enabled, settings.rerank.model_name)
 
     @property
     def settings(self) -> RetrievalSettings:
@@ -99,20 +97,14 @@ class RetrievalPipeline:
             retrieval_documents.observe(len(evidence))
 
         if not evidence:
-            logger.info(
-                "检索为空 | query_len=%d | tenant_id=%s", len(query), tenant_id
-            )
-            return RetrievedContext(
-                query=query, documents=[], search_type=search_type
-            )
+            logger.info("检索为空 | query_len=%d | tenant_id=%s", len(query), tenant_id)
+            return RetrievedContext(query=query, documents=[], search_type=search_type)
 
         if self._settings.rerank.enabled:
             evidence = self._apply_reranking(query, evidence)
 
         documents = self._to_context_documents(evidence[:limit])
-        context = RetrievedContext(
-            query=query, documents=documents, search_type=search_type
-        )
+        context = RetrievedContext(query=query, documents=documents, search_type=search_type)
         logger.info(
             "检索完成 | tenant_id=%s | candidates=%d | retrieved=%d | reranked=%s",
             tenant_id,
@@ -122,16 +114,12 @@ class RetrievalPipeline:
         )
         return context
 
-    def _apply_reranking(
-        self, query: str, evidence: list[RetrievedEvidence]
-    ) -> list[RetrievedEvidence]:
+    def _apply_reranking(self, query: str, evidence: list[RetrievedEvidence]) -> list[RetrievedEvidence]:
         """应用交叉编码器重排，并合并原始向量分数。"""
         rerank_latency = get_metric("rerank_latency")
         context = rerank_latency.time() if rerank_latency else nullcontext()
         with context:
-            results = self._reranker.rerank(
-                query, [entry.document for entry in evidence], top_k=len(evidence)
-            )
+            results = self._reranker.rerank(query, [entry.document for entry in evidence], top_k=len(evidence))
 
         evidence_map = {entry.document.chunk_id: entry for entry in evidence}
         reranked: list[RetrievedEvidence] = []
@@ -167,19 +155,15 @@ class RetrievalPipeline:
         )
         return reranked
 
-    def _to_context_documents(
-        self, evidence: typing.Sequence[RetrievedEvidence]
-    ) -> list[RetrievedDocument]:
+    def _to_context_documents(self, evidence: typing.Sequence[RetrievedEvidence]) -> list[RetrievedDocument]:
         """将内部证据转换为对外的检索文档列表。"""
         documents: list[RetrievedDocument] = []
         for entry in evidence:
-            documents.append(
-                entry.document.model_copy(update={"rerank_score": entry.rerank_score})
-            )
+            documents.append(entry.document.model_copy(update={"rerank_score": entry.rerank_score}))
         return documents
 
     @staticmethod
-    def _is_authorized(record: "VectorRecord", owner_id: str | None) -> bool:
+    def _is_authorized(record: VectorRecord, owner_id: str | None) -> bool:
         """判断文档是否对当前主体可见。
 
         一旦指定 owner_id，只返回 owner_id 严格匹配的文档；
@@ -190,7 +174,7 @@ class RetrievalPipeline:
         return getattr(record, "owner_id", None) == owner_id
 
     @staticmethod
-    def _to_document(record: "VectorRecord", score: float) -> RetrievedDocument:
+    def _to_document(record: VectorRecord, score: float) -> RetrievedDocument:
         # record.text 在部分 vector store 实现中可能为 None（只存向量不存原文），
         # 此时用空串兜底，避免 RetrievedDocument.content（str）校验失败。
         return RetrievedDocument(

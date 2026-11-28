@@ -19,10 +19,7 @@ class DocumentLoader:
     """支持多种格式的文档加载器。"""
 
     def __init__(self, allowed_extensions: typing.Iterable[str] | None = None) -> None:
-        self._extensions = [
-            ext.lower().lstrip(".")
-            for ext in (allowed_extensions or [])
-        ]
+        self._extensions = [ext.lower().lstrip(".") for ext in (allowed_extensions or [])]
 
     @property
     def allowed_extensions(self) -> list[str]:
@@ -46,7 +43,7 @@ class DocumentLoader:
 
         results: list[str] = []
         for directory, dirs, files in os.walk(base, followlinks=False):
-            depth = directory[len(base):].count(os.sep)
+            depth = directory[len(base) :].count(os.sep)
             if depth >= _MAX_SCAN_DEPTH:
                 dirs.clear()
                 continue
@@ -65,9 +62,7 @@ class DocumentLoader:
 
         extension = os.path.splitext(absolute)[1].lower().lstrip(".")
         if self._extensions and extension not in self._extensions:
-            raise DocumentLoadError(
-                f"不支持的文件扩展名: .{extension}", details={"path": absolute}
-            )
+            raise DocumentLoadError(f"不支持的文件扩展名: .{extension}", details={"path": absolute})
 
         loader = _LOADERS.get(extension, _load_text)
         text, extra = loader(absolute)
@@ -94,9 +89,7 @@ def _load_text(path: str) -> tuple[str, dict[str, typing.Any]]:
         except UnicodeDecodeError:
             continue
         except OSError as exc:
-            raise DocumentLoadError(
-                f"文件读取失败: {exc}", details={"path": path}
-            ) from exc
+            raise DocumentLoadError(f"文件读取失败: {exc}", details={"path": path}) from exc
     raise DocumentLoadError("无法用 utf-8/gb18030/gbk 解码文件。", details={"path": path})
 
 
@@ -105,13 +98,9 @@ def _load_json(path: str) -> tuple[str, dict[str, typing.Any]]:
         with open(path, encoding="utf-8") as stream:
             data = json.load(stream)
     except json.JSONDecodeError as exc:
-        raise DocumentLoadError(
-            f"JSON 解析失败: {exc}", details={"path": path}
-        ) from exc
+        raise DocumentLoadError(f"JSON 解析失败: {exc}", details={"path": path}) from exc
     except OSError as exc:
-        raise DocumentLoadError(
-            f"文件读取失败: {exc}", details={"path": path}
-        ) from exc
+        raise DocumentLoadError(f"文件读取失败: {exc}", details={"path": path}) from exc
     if isinstance(data, dict):
         text = data.get("content") or data.get("text")
         extra = {k: v for k, v in data.items() if k not in {"content", "text"}}
@@ -119,10 +108,7 @@ def _load_json(path: str) -> tuple[str, dict[str, typing.Any]]:
             return text, extra
         return json.dumps(data, ensure_ascii=False, indent=2), {}
     if isinstance(data, list):
-        return "\n".join(
-            json.dumps(item, ensure_ascii=False) if isinstance(item, dict) else str(item)
-            for item in data
-        ), {}
+        return "\n".join(json.dumps(item, ensure_ascii=False) if isinstance(item, dict) else str(item) for item in data), {}
     return json.dumps(data, ensure_ascii=False), {}
 
 
@@ -142,15 +128,9 @@ def _load_jsonl(path: str) -> tuple[str, dict[str, typing.Any]]:
                         f"JSONL 第 {lineno} 行解析失败: {exc}",
                         details={"path": path, "line": lineno},
                     ) from exc
-                items.append(
-                    json.dumps(value, ensure_ascii=False)
-                    if isinstance(value, (dict, list))
-                    else str(value)
-                )
+                items.append(json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else str(value))
     except OSError as exc:
-        raise DocumentLoadError(
-            f"文件读取失败: {exc}", details={"path": path}
-        ) from exc
+        raise DocumentLoadError(f"文件读取失败: {exc}", details={"path": path}) from exc
     if not items:
         raise DocumentLoadError("JSONL 文件为空。", details={"path": path})
     return "\n".join(items), {"lines": len(items)}
@@ -165,9 +145,7 @@ def _load_pdf(path: str) -> tuple[str, dict[str, typing.Any]]:
     try:
         from pypdf import PdfReader
     except ImportError as exc:
-        raise DocumentLoadError(
-            "PDF 解析需要 pypdf。请安装或转换为文本后重试。", details={"path": path}
-        ) from exc
+        raise DocumentLoadError("PDF 解析需要 pypdf。请安装或转换为文本后重试。", details={"path": path}) from exc
 
     reader = PdfReader(path)
     pages = [(page.extract_text() or "") for page in reader.pages]
@@ -178,9 +156,7 @@ def _load_docx(path: str) -> tuple[str, dict[str, typing.Any]]:
     try:
         from docx import Document
     except ImportError as exc:
-        raise DocumentLoadError(
-            "DOCX 解析需要 python-docx。请安装或转换为文本后重试。", details={"path": path}
-        ) from exc
+        raise DocumentLoadError("DOCX 解析需要 python-docx。请安装或转换为文本后重试。", details={"path": path}) from exc
 
     document = Document(path)
     paragraphs = [p.text for p in document.paragraphs]
