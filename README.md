@@ -3,7 +3,7 @@
 > 基于 **LangChain + LangGraph** 构建的检索增强生成（RAG）服务，覆盖从文档摄入、混合检索、多模型路由到多角色协作审核的完整链路。
 > 重点在**架构设计与可靠性工程**，而非模型调参。
 
-**版本** `0.3.0` ｜ **Python** `>=3.10, <3.15` ｜ **许可证** [GPL-3.0-or-later](LICENSE)
+**版本** `0.3.1` ｜ **Python** `>=3.10, <3.15` ｜ **许可证** [GPL-3.0-or-later](LICENSE)
 
 ---
 
@@ -213,8 +213,6 @@ pip install -e ".[mcp]"
 pip install -e ".[dev]"
 ```
 
-> 依赖统一由 `pyproject.toml` 管理，仓库中**不含** `requirements.txt`，请勿手动维护该文件。
-
 ### 配置
 
 通过环境变量配置（最小可用集）：
@@ -228,7 +226,6 @@ export MODEL_CHAT_BASE_URL="https://open.bigmodel.cn/api/paas/v4/"
 
 检索参数、嵌入模型、Agent 预算、安全策略等完整配置项见 `config/settings.yaml`（仓库已提供，直接复制使用即可）。
 
-> 敏感凭证（API Key 等）**禁止**提交到仓库。`.env`、`.env.local`、`config/.env` 已在 `.gitignore` 中排除，仅 `.env.example` 模板允许入库。
 > 如果你选择用 `.env` 文件而不是 `export` 提供上述变量，请确保入口处已调用 `load_dotenv()` 加载该文件（如未加载，环境变量对进程不可见）。
 
 ### 启动
@@ -435,8 +432,6 @@ pytest tests/test_pipeline.py -v
 
 ## 代码规范
 
-配置来自 `pyproject.toml`：行宽 **130** 字符，目标版本 **py310**，`data/`、`build/`、`dist/` 已排除。
-
 ```bash
 # ruff 检查
 ruff check src/
@@ -448,7 +443,6 @@ ruff check src/ --fix
 pyright src/
 ```
 
-> 仓库的 dev 依赖中不含 `mypy`；如需本地运行，请自行安装后再执行 `mypy src/`。
 
 代码风格遵循 PEP 8，采用 Python 3.10+ 语法（`X | None`、`list[X]`）。`chromadb`、`sentence_transformers`、`mcp` 的第三方导入已在 `pyproject.toml` 中配置 `ignore_missing_imports`。
 
@@ -521,20 +515,13 @@ review 条件节点，但图路径的审核是单 Reviewer 调用，不是 orche
 是延迟预算不同的取舍。`/v1/agent/stream` 的完整 `ReviewReport` 当前不可通过
 /v1/agent/stream 的完整 ReviewReport 当前不可通过 trail 查询（SSE 只暴露 stopped_reason）。需要审核结论做后续决策时应走非流式 /v1/agent；流式端点的完整审计需要 stream() 在终态事件中交出 trail，这是流式端点的刻意取舍：SSE 只承载进度，完整审核结论通过非流式 /v1/agent 获取。属于 P1-4，涉及 SSE 契约变更，单独处理。
 
-### 能力未完成
+### 设计边界
 
-- **混合检索**：BM25 索引已接写入链路，但删除 / 幂等未接；默认 `RETRIEVAL_KEYWORD_ENABLED=false`，需配置开启；
-- **MCP 超时**：`MCPToolSource.timeout_seconds` 声明但 `run_coro` 未使用，MCP 服务端挂死时请求会永久阻塞；
-- **健康检查**：`/healthz/models` 依赖 `model.bind_tools` 的当前实现，可能修改 model 实例状态，建议修复方向是返回新实例而非 `self`；
-- **字段消费**：11 个字段声明但未消费（见上文 [Vibe-coding Workflow](#vibe-coding-workflow) 错误类型 3）。
+个人项目的刻意取舍，不是未完成项：
 
-### 配置契约漂移
-
-- **异常类双重定义**：`ConfigurationError` / `CollectionCompatibilityError` / `ToolExecutionError` 各有两个定义（`settings` / `collection_policy` / `tool_sources` vs `base/exceptions.py`）。这是重构遗留，待统一；
-- **max_retries 双源**：`model_chat.max_retries` 和 `model_router.models.*.max_retries` 各管一段，容器只读前者；
-- **ProviderHealth.provider 语义**：存的是配置 key（如 `"primary"`），不是 provider 名（如 `"zhipu"`）；
-- **attempted_models 语义**：部分路径返回全量配置列表，不是"本次尝试过的模型"；
-- **RETRIEVAL_FUSION_\* 环境变量**：`_normalize_env_config` 未对 `fusion_*` / `keyword_*` 做二级嵌套，需用 `RAG_RETRIEVAL__FUSION__TYPE` 形式配置。
+- **BM25 索引**：内存态，不持久化；首次构造时从 vector_store 全量回填，之后由 ingest 链路同步维护。全量回填在大库场景有内存压力，生产环境应改为后台对账任务。
+- **健康检查**：`/healthz/models` 的深度检查会发起真实模型 ping，高频调用消耗配额；生产环境应加 TTL 缓存或限流。
+- **鉴权**：读操作开放，写操作（`/v1/ingest`、`DELETE /v1/documents`）要求 `Authorization: Bearer <token>`，token 从环境变量注入、未配置时不启用。生产环境应替换为 OAuth2 + RBAC。
 
 ### 安全与测试
 
