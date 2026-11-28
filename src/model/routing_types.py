@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import typing
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 if typing.TYPE_CHECKING:
     from settings import ModelChatSettings
@@ -28,9 +28,12 @@ class ModelCapabilitySettings(BaseModel):
 class ModelRoutingEntry(BaseModel):
     """单个模型的路由配置元数据。
 
-    将配置转换为具体的 ModelChatSettings 的逻辑通过 to_provider_settings 方法实现。
-    该方法内部采用局部导入以彻底避免循环依赖。
+    重试预算由 model_chat.max_retries 全局控制，本类不声明 per-model 重试：
+    FallbackExecutor 的 max_attempts_per_provider 是全局参数，per-model 重试
+    未实现。若未来需要，应先改 FallbackExecutor 签名，再在容器层按模型取预算。
     """
+
+    model_config = ConfigDict(extra="forbid")
 
     name: str = Field(..., min_length=1)
     provider: str = Field(..., min_length=1)
@@ -41,15 +44,10 @@ class ModelRoutingEntry(BaseModel):
     temperature: float = Field(default=0.2, ge=0.0)
     max_tokens: int | None = Field(default=None, gt=0)
     timeout_seconds: float = Field(default=60.0, gt=0)
-    max_retries: int = Field(default=1, ge=0)
 
     capabilities: ModelCapabilitySettings = Field(default_factory=ModelCapabilitySettings)
 
     def to_provider_settings(self) -> ModelChatSettings:
-        """转换为具体厂商可用的底层 ModelChatSettings。
-
-        采用局部导入以避免 routing_types -> settings -> routing_types 的循环导入。
-        """
         from settings import ModelChatSettings
 
         return ModelChatSettings(
@@ -60,9 +58,8 @@ class ModelRoutingEntry(BaseModel):
             temperature=self.temperature,
             max_tokens=self.max_tokens,
             timeout_seconds=self.timeout_seconds,
-            max_retries=self.max_retries,
+            # max_retries 不传：provider 内部不读它，重试由 FallbackExecutor 统一控制
         )
-
 
 class UseCaseBinding(BaseModel):
     """将业务用例映射到一个有序的模型调用链。"""

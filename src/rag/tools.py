@@ -200,8 +200,15 @@ class ToolRegistry:
         self.close()
 
 
-def create_rag_tool_registry(service: RAGService) -> ToolRegistry:
-    """创建一个包含检索和引用工具的注册表。"""
+def create_rag_tool_registry(
+    service: "RAGService",
+    allowed_tools: typing.Iterable[str] | None = None,
+) -> ToolRegistry:
+    """创建一个包含检索和引用工具的注册表。
+
+    allowed_tools 透传给 ToolRegistry：None 表示不限制，[] 表示全部禁用。
+    """
+
     local = LocalToolSource()
 
     def retrieve_knowledge(arguments: dict[str, typing.Any], context: ToolContext) -> dict[str, typing.Any]:
@@ -350,7 +357,7 @@ def create_rag_tool_registry(service: RAGService) -> ToolRegistry:
             },
         },
     )
-    return ToolRegistry(sources=[local], allowed_tools=None)
+    return ToolRegistry(sources=[local], allowed_tools=allowed_tools)
 
 
 class Guardrails:

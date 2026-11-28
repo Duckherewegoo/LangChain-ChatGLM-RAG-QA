@@ -37,7 +37,6 @@ class AnswerRequest(BaseModel):
     allowed_sources: list[str] = Field(default_factory=list)
     top_k: int | None = None
     history: list[dict[str, str]] = Field(default_factory=list)
-    model: str | None = Field(default=None, description="预留：当前由服务端配置决定，暂未使用")
     use_case: str = "chat"
 
 
@@ -170,15 +169,18 @@ class RAGService:
             fallback_used=fallback_used,
         )
 
-    def _build_prompt(self, question: str, context: RetrievedContext, history: list[dict[str, str]]) -> list[dict[str, str]]:
+    def _build_prompt(
+    self, question: str, context: RetrievedContext, history: list[dict[str, str]],
+    ) -> list[dict[str, str]]:
         messages: list[dict[str, str]] = [{"role": "system", "content": _SYSTEM_PROMPT}]
-        history_limit = max(0, getattr(self._guardrails, "max_history_messages", 8))
+        history_limit = max(0, self._guardrails.max_history_messages)
 
         for entry in history[-history_limit:] if history_limit else []:
             role = entry.get("role")
             if role not in {"user", "assistant"}:
                 continue
             messages.append({"role": role, "content": entry.get("content", "")})
+
 
         if not context.is_empty():
             messages.append(

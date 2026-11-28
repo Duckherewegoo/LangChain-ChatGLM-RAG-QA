@@ -115,27 +115,28 @@ class RetrievalPipeline:
         return context
 
     def _apply_reranking(self, query: str, evidence: list[RetrievedEvidence]) -> list[RetrievedEvidence]:
-        """应用交叉编码器重排，并合并原始向量分数。"""
+        """应用交叉编码器重排，丢弃低于 min_score 的候选。"""
         rerank_latency = get_metric("rerank_latency")
         context = rerank_latency.time() if rerank_latency else nullcontext()
         with context:
-            results = self._reranker.rerank(query, [entry.document for entry in evidence], top_k=len(evidence))
+            results = self._reranker.rerank(
+                query, [entry.document for entry in evidence], top_k=len(evidence),
+            )
 
         evidence_map = {entry.document.chunk_id: entry for entry in evidence}
+        min_score = self._settings.rerank.min_score
         reranked: list[RetrievedEvidence] = []
 
         for result in results:
             entry = evidence_map.get(result.document.chunk_id)
             if entry is None:
-                # reranker 返回了证据集中不存在的 chunk_id，可能是模型幻觉或
-                # ID 映射错误；记录 warning 而不是静默丢弃。
                 logger.warning(
                     "reranker 返回未知 chunk_id | chunk_id=%s",
                     result.document.chunk_id,
                 )
                 continue
-            # 仅采用 rerank 分数；document 以原始检索结果为准（reranker 可能
-            # 返回 enrich 过的 document，但这里不采用其元数据变更）。
+            if min_score > 0.0 and result.score < min_score:
+                continue
             reranked.append(
                 RetrievedEvidence(
                     document=entry.document,
@@ -144,9 +145,6 @@ class RetrievalPipeline:
                 )
             )
 
-        # 保守排序：有 rerank_score 的按 rerank_score 降序排在前；
-        # 没有 rerank_score 的按 vector_score 降序排在后。
-        # 不混合两种量纲的分数直接比较。
         reranked.sort(
             key=lambda item: (
                 item.rerank_score is None,

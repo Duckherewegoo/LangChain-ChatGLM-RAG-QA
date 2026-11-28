@@ -1,7 +1,10 @@
 # ============================================================
 # enterprise-rag-chatglm 配置文件
 # 优先级：代码默认值 < 本文件 < 环境变量 < 显式 overrides
-# 密钥（api_key）不建议写在这里，请通过 .env 或环境变量注入
+# 密钥（api_key）请通过 MODEL_CHAT_API_KEY 环境变量注入
+#
+# 注意：AppSettings 启用 extra="forbid"，本文件中出现未声明字段会在
+# 启动时报 ConfigurationError。新增配置项时必须先在 settings.py 声明。
 # ============================================================
 
 # ── 应用与 HTTP 服务 ──
@@ -11,15 +14,21 @@ app:
   host: 0.0.0.0                       # 监听地址，生产建议 127.0.0.1 + 反向代理
   port: 8000                          # 监听端口
 
+api:
+  allowed_origins:
+    - "*"                             # 生产环境应收窄为具体域名
+  auth_token: ""   # 生产环境通过 API_AUTH_TOKEN 环境变量注入
+
 # ── 模型配置 ──
 model:
   chat:
-    provider: zhipu                   # zhipu | deepseek | qwen | openai
-    model_name: glm-5.2               # 请核对智谱官方模型名，常见为 glm-4-plus
+    provider: zhipu                   # zhipu | deepseek | qwen | openai_compatible
+    model_name: glm-4-plus            # 请按照官方提供的模型名
     temperature: 0.2
     max_tokens: 2048
     timeout_seconds: 45
-    max_retries: 2
+    max_retries: 2                    # 每个 provider 重试次数（不含首次）
+    max_total_attempts: 5             # 整条回退链总尝试上限；null 表示不限
     base_url: https://open.bigmodel.cn/api/paas/v4/
     # api_key 请通过 MODEL_CHAT_API_KEY 环境变量注入，不要写在这里
 
@@ -38,47 +47,57 @@ ingest:
     - .pdf
     - .docx
   chunk_size: 600                     # 单个文本块最大字符数
-  chunk_overlap: 100                  # 相邻块的字符重叠，用于防止上下文割裂
+  chunk_overlap: 100                  # 相邻块的字符重叠，防止上下文割裂
   min_characters: 50                  # 小于此长度的段落直接丢弃
-  batch_size: 32                      # 批量向量化的批大小
 
 # ── 检索与重排 ──
 retrieval:
   top_k: 8                            # 最终返回给 LLM 的证据条数
-  fetch_multiplier: 3                 # 召回时的放大倍数，top_k * multiplier 为向量召回上限
+  fetch_multiplier: 3                 # 召回放大倍数：top_k * multiplier
   per_query_top_k: 20                 # 多查询改写时每条查询各自召回的条数
+  query_rewrite: expansion            # identity | expansion | llm
+
   vector_store:
-    type: chromadb                    # chromadb | faiss（目前仅 chromadb 实现）
+    type: chromadb                    # chromadb（目前唯一实现）
     collection: enterprise_knowledge  # 集合名，实际会拼接模型指纹后缀
+    collection_strategy: model_fingerprint  # model_fingerprint | model_name
+    max_collection_name_length: 63
     persist_directory: ./data/index
+    hnsw_space: cosine
+
   rerank:
     enabled: true
     model_name: BAAI/bge-reranker-v2-m3
-    top_k: 4
-    min_score: 0.05                   # 重排分数低于此阈值的候选会被丢弃
+    min_score: 0.05                   # 重排分数低于此阈值的候选丢弃；0 表示不过滤
+
+  keyword:
+    enabled: false                    # 开启后启用 BM25 通道；需同时配置 fusion
+
+  fusion:
+    type: rrf                         # rrf | weighted | dedupe
+    k: 60                             # RRF 常数；type=rrf 时生效
+    weights: {}                       # 各 source 权重；type=weighted 时生效
 
 # ── Agent 与护栏 ──
 agent:
   max_iterations: 6                   # reason->tool 最大循环轮次
   max_tool_calls: 8                   # 单次请求内工具调用总数上限
-  allowed_tools:
+  allowed_tools:                      # 工具白名单；null 表示不限制，[] 表示全部禁用
     - retrieve_knowledge
     - list_sources
     - summarize_citations
   review:
     enabled: true                     # 是否启用发布前审核
     use_llm: false                    # 是否使用 LLM 语义审核（false 时仅规则审核）
-    max_retries: 1                    # 审核不通过时重新推理的次数
+    max_retries: 1                    # 审核不通过时带反馈重试的次数
     max_evidence_chars: 6000          # 喂给审核器的证据最大字符数
 
 security:
   max_question_length: 2000           # 用户问题最大字符数
-  max_answer_length: 8000             # 答案输出最大字符数
   max_history_messages: 12            # 传入 LLM 的历史消息条数上限
   prompt_injection_action: reject     # reject | log | sanitize
 
 # ── 可观测性 ──
 observability:
-  tracing_enabled: false
   metrics_enabled: true
   log_level: INFO                     # DEBUG | INFO | WARNING | ERROR

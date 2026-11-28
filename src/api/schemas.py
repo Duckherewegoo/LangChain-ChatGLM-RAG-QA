@@ -23,9 +23,15 @@ class AnswerRequestBody(BaseModel):
     allowed_sources: list[str] = Field(default_factory=list)
     top_k: int | None = Field(default=None, ge=1, le=100)
     history: list[dict[str, str]] = Field(default_factory=list)
-    additional_context: str | None = Field(default=None, description="预留：当前 handler 未消费")
-    model: str | None = Field(default=None, description="预留：当前由服务端配置决定，未消费")
-    use_case: str = Field(default="chat", description="路由用例；当前仅出现在错误详情，不参与路由")
+    additional_context: str | None = Field(
+        default=None, description="预留：当前 handler 不消费",
+    )
+    model: str | None = Field(
+        default=None, description="预留：当前不参与路由，由服务端配置决定",
+    )
+    use_case: str = Field(
+        default="chat", description="预留：仅出现在错误详情，不参与路由",
+    )
 
 
 class AgentRequestBody(BaseModel):
@@ -36,8 +42,13 @@ class AgentRequestBody(BaseModel):
     owner_id: str | None = None
     allowed_sources: list[str] = Field(default_factory=list)
     history: list[dict[str, str]] = Field(default_factory=list)
-    additional_context: str | None = Field(default=None, description="预留：handler 会告警并丢弃")
-    use_case: str = Field(default="agent", description="预留：handler 当前丢弃，未消费")
+    additional_context: str | None = Field(
+        default=None,
+        description="仅 /v1/agent/stream 消费；/v1/agent 丢弃并告警",
+    )
+    use_case: str = Field(
+        default="agent", description="预留：当前 handler 丢弃，不参与路由",
+    )
 
 
 class IngestRequestBody(BaseModel):

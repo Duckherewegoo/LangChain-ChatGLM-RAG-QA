@@ -46,7 +46,6 @@ def _to_answer_request(body: AnswerRequestBody) -> AnswerRequest:
         allowed_sources=body.allowed_sources,
         top_k=body.top_k,
         history=body.history,
-        model=body.model,
         use_case=body.use_case,
     )
 
