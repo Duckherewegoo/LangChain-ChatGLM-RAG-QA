@@ -72,9 +72,10 @@ LangGraph / 工具调用 / 答案审核；`/v1/agent` 具备多角色黑板协�
 | LangGraph 状态机 | ❌ | ❌ | **✅** |
 | 工具调用（含 MCP） | ❌ | ❌ | **✅** |
 | 引用编号校验（`[n]` 越界） | ❌ | **✅**（规则审核） | **✅**（规则审核） |
-| 引用完整性（chunk_id） | ✅ | ✅ | ✅ |
-| 审计轨迹 | ❌ | ✅ | ⚠️ 部分（SSE 不含完整 report） |
+| 引用完整性（chunk_id） | ✅ | ⚠️（citations 不含，documents 含） | ✅ |
+| 审计轨迹 | ❌ | ✅ | ⚠️ 仅 SSE 进度；trail 不可查 |
 | Fallback | ✅ | ✅ | ✅ |
+> 引用编号校验 依赖规则审核路径（use_llm=False 或 LLM 审核降级）；LLM 审核成功时由模型判断，确定性规则不执行。
 
 - `/v1/answer`：追求简单快，单轮检索 + 生成，无审核
 - `/v1/agent`：追求多角色协作与审核可靠，手写 retrieve → reason → review
@@ -88,55 +89,99 @@ LangGraph / 工具调用 / 答案审核；`/v1/agent` 具备多角色黑板协�
 ## 架构
 
 ```text
-┌───────────────────────────────────────────────────────┐
-│ FastAPI Server                                        │
-│ /v1/agent  /v1/answer  /v1/agent/stream              │
-│ /v1/retrieve  /v1/ingest  /healthz  /readyz /metrics │
-└────────────────────┬──────────────────────────────────┘
-                     │
-        ┌────────────┼────────────────┐
-        ▼            ▼                ▼
-┌──────────────┐ ┌────────────────┐ ┌──────────────┐
-│ RAGService   │ │AgentOrchestrator│ │ AgentRunner  │
-│ (单轮检索生成)│ │ (多角色审核)    │ │ (LangGraph)  │
-└──────────────┘ └───────┬────────┘ └──────────────┘
-                         │
-              retrieve ──▶ reason ──▶ review ──▶ finalize
-                │            │           │          （内联逻辑）
-                ▼            ▼           ▼
-            Retriever    Reasoner    Reviewer
-            （黑板通信，每个角色有独立职责契约）
+┌───────────────────────────────────────────────────────────────┐
+│ FastAPI Server                                                │
+│   /v1/answer   /v1/agent   /v1/agent/stream                   │
+│   /v1/retrieve /v1/ingest  /v1/documents                      │
+│   /healthz  /readyz  /healthz/models  /metrics                │
+└──────────┬──────────────┬───────────────┬─────────────────────┘
+           │              │               │
+           ▼              ▼               ▼
+   ┌───────────────┐┌───────────────┐┌──────────────────────┐
+   │  RAGService   ││AgentOrchestr- ││  AgentRunner         │
+   │               ││ator           ││                      │
+   │ 单轮检索+生成 ││手写多角色流水 ││ LangGraph StateGraph │
+   │ 无审核        ││线 + 审核重试  ││ 工具循环 + 审核重试  │
+   └───────────────┘└───────┬───────┘└──────────┬───────────┘
+                            │                   │
+                            ▼                   ▼
+                    [流水线见下方]      [图结构见下方]
 
-┌───────────────────────────────────────┐
-│ 共享层                                  │
-├───────────────────────────────────────┤
-│ RetrievalPipeline │ FallbackExecutor   │
-│ VectorStore (Chroma) │ ModelRouter     │
-│ ToolRegistry                          │
-└───────────────────────────────────────┘
+
+流水线（AgentOrchestrator，手写）
+─────────────────────────────────
+  retrieve ─▶ reason ─▶ review ─┬─ approved / 不可重试 / 耗尽 ─▶ finalize
+                ▲               │
+                └── 反馈重试 ◀──┘ rejected + retryable
+
+  黑板通信：Retriever / Reasoner / Reviewer 各自持有 RoleDefinition 契约
+  （purpose / responsibilities / must_not / output_contract）
+
+
+图结构（AgentRunner，LangGraph StateGraph）
+───────────────────────────────────────────
+                    ┌────────┐  tool_calls?  ┌──────────────┐
+                    │ reason │───── yes ────▶│ execute_tool │──┐
+                    └───┬────┘                └──────────────┘  │
+                        │ no                                    │
+                        ▼                                       │
+                    ┌────────┐                                  │
+                    │ review │◀─────────────────────────────────┘
+                    └───┬────┘                （工具结果写回 messages）
+                        │
+       approved / 不可重试 / 耗尽 ─────▶ finalize
+                        │
+       rejected + retryable ──▶ reason（清空 final_answer，注入 ReviewReport 反馈）
+
+
+┌───────────────────────────────────────────────────────────────┐
+│ 共享层                                                         │
+│   RetrievalPipeline    FallbackExecutor    ModelRouter        │
+│   VectorStore(Chroma)  ToolRegistry        AnswerReviewer     │
+│   Guardrails           AgentAuditTrail     AgentTrailStore    │
+└───────────────────────────────────────────────────────────────┘
 ```
 
-### 多角色协作的黑板通信模型
+两条路径共享 `AnswerReviewer` / `Guardrails` / `ToolRegistry` / `FallbackExecutor`，
+但编排层分开：orchestrator 是内联循环（低延迟），AgentRunner 是状态图
+（为工具循环设计预算）。审核语义对齐——`review` 不通过且 `retryable` 时
+携带反馈回到 `reason`，重试预算由 `AgentSettings.review.max_retries` 控制。
 
-```text
-Blackboard:
+```
+多角色协作的黑板通信模型（仅 `/v1/agent`）
+
+`/v1/agent` 走手写 orchestrator，用 `Blackboard` 在 Retriever / Reasoner /
+Reviewer 之间传递状态；`/v1/agent/stream` 走 LangGraph，用 `AgentState`
+（pydantic model）+ 事件流，没有黑板、没有角色注册——两条路径的编排模型不同。
+
+Blackboard 实际字段：
+├── request_id: str
 ├── original_question: str
 ├── tenant_id: str
-├── evidence: list[RetrievedDocument]   ← Retriever 写入
-├── answer_draft: str                   ← Reasoner 写入
-├── review: ReviewReport                ← Reviewer 写入
-├── answer: str                         ← finalize 节点写入最终答案
-└── roles_invoked: list[str]            ← 编排器记录
+├── evidence: list[dict]                ← Retriever 写入（chunk 摘要，含 content）
+├── answer_draft: str | None            ← Reasoner 写入
+├── review: ReviewReport | None         ← Reviewer 写入（类型标注为 Any 以避免循环导入）
+├── review_rounds: int                  ← 编排器记录审核轮次
+├── roles_invoked: list[str]            ← 编排器记录
+├── errors: list[dict]                  ← 诊断用（record_error 写入）
+├── metadata: dict                      ← trail / reasoner_declined / reasoning_model / review_status
+└── answer: str | None                  ← 预留字段，当前流水线不写
+
+每个角色有独立的 `RoleDefinition`（frozen dataclass），声明
+name / title / purpose / responsibilities / must_not / output_contract；
+`role.can_handle(blackboard)` 决定本轮是否参与（如 RetrieverRole 在
+已有 answer_draft 时跳过，防重试阶段误跑）。
+
+[RetrieverRole.build_prompt 当前未接入流水线（检索走 RetrievalPipeline 单查询）；OrchestratorRole 只做声明，不参与 LLM 生成。实际执行的是 ReasonerRole.build_prompt 和 ReviewerRole.build_prompt。]
+
+[注：must_not 目前仅作为契约声明，尚未注入运行时提示；output_contract 会进入 orchestrator 的系统提示。]
+
+[ReviewReport 的类型标注是 Any，原因是避免 roles ↔ reviewer 循环导入。]
+
+最终答案不在黑板上：`_build_response` 从 `answer_draft` + `review`
+合成 `OrchestratorResponse.answer`；审核拒绝时替换为安全拒答，不暴露被拒草稿。
+`answer` 字段是预留的，当前不写入。
 ```
-
-每个角色有独立的 `RoleDefinition`，声明：
-
-- **purpose** — 这个角色为什么存在
-- **responsibilities** — 它必须做什么
-- **must_not** — 它绝对不能做什么（防止越权）
-- **output_contract** — 它必须返回什么格式
-
-> `finalize` 是编排器内联的合成逻辑（`orchestrator._build_response`），不是独立角色。未来计划独立为 `Synthesizer` 角色。
 
 ---
 
@@ -474,7 +519,7 @@ AI 写 schema 时倾向"把可能用到的都写上"，handler 实现时只接�
 review 条件节点，但图路径的审核是单 Reviewer 调用，不是 orchestrator 的
 黑板多角色协作；两条路径共享 `AnswerReviewer` 与 `Guardrails`，编排层分开
 是延迟预算不同的取舍。`/v1/agent/stream` 的完整 `ReviewReport` 当前不可通过
-trail 查询（SSE 只暴露 `stopped_reason`），属于 P1-4 已知缺口。
+/v1/agent/stream 的完整 ReviewReport 当前不可通过 trail 查询（SSE 只暴露 stopped_reason）。需要审核结论做后续决策时应走非流式 /v1/agent；流式端点的完整审计需要 stream() 在终态事件中交出 trail，这是流式端点的刻意取舍：SSE 只承载进度，完整审核结论通过非流式 /v1/agent 获取。属于 P1-4，涉及 SSE 契约变更，单独处理。
 
 ### 能力未完成
 
