@@ -1,7 +1,8 @@
 """多格式文档加载器。
 
 安全说明：scan / load 不限制 root 范围，/v1/ingest 的 body.path 由客户端控制，
-暴露到公网前必须加白名单校验（或在部署层限制入口）。
+暴露到公网前必须加白名单校验（或在部署层限制入口）
+写操作已要求 Bearer token，路径白名单是独立的部署层问题
 """
 
 from __future__ import annotations

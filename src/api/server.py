@@ -9,10 +9,10 @@
 二者共享 AnswerReviewer / Guardrails / ToolRegistry，但编排层互不调用：
 需要非流式的完整响应走 /v1/agent；需要流式走 /v1/agent/stream。
 
-安全说明（待补齐）：
-    /v1/ingest 接收客户端提供的文件路径，未做路径白名单校验；
-    /v1/documents DELETE 未做鉴权，tenant_id 由客户端填写。
-    暴露到公网前必须补齐——本文件只标注，不实现。
+安全说明：
+写操作（/v1/ingest、DELETE /v1/documents）要求 Authorization: Bearer <token>，
+token 未配置时鉴权不启用。/v1/ingest 的 body.path 仍未做路径白名单校验，
+暴露公网前需在部署层限制入口。
 """
 
 from __future__ import annotations
@@ -22,10 +22,11 @@ import typing
 import uuid
 from importlib.metadata import PackageNotFoundError, version
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 
+from api.auth import require_auth
 from api.handlers import (
     _build_health,
     _build_model_health,
@@ -373,10 +374,10 @@ def create_app(container: Container | None = None) -> FastAPI:
     # ---- 摄入与文档管理 ---------------------------------------------------
 
     @app.post("/v1/ingest", response_model=IngestResponseBody)
-    async def ingest(body: IngestRequestBody) -> IngestResponseBody:
+    async def ingest(body: IngestRequestBody, _: None = Depends(require_auth)) -> IngestResponseBody:
         pipeline = dependencies.ingest_pipeline()
-        # P0-2 待补：body.path 未做路径白名单校验，暴露公网前必须修。
-        # M4：ingest_path 是同步大文件操作，提交到线程池，避免阻塞事件循环。
+        # 路径白名单仍未做：body.path 由客户端控制，生产环境应在部署层限制入口或加 allowed_roots。
+        # M4：ingest_path 是同步大文件操作，提交到线程池，避免阻塞事件循环
         stats = await asyncio.to_thread(
             pipeline.ingest_path,
             body.path,
@@ -397,9 +398,10 @@ def create_app(container: Container | None = None) -> FastAPI:
         )
 
     @app.delete("/v1/documents/{document_id}", response_model=MessageResponseBody)
-    async def delete_document(document_id: str, tenant_id: str = "default") -> MessageResponseBody:
+    async def delete_document(document_id: str, tenant_id: str = "default", _: None = Depends(require_auth)) -> MessageResponseBody:
         pipeline = dependencies.ingest_pipeline()
-        # P0-3 待补：无鉴权，tenant_id 由客户端填写，暴露公网前必须修。
+        # 鉴权由 Depends(require_auth) 覆盖；tenant_id 仍由客户端填写，
+        # 多租户场景下应改为从 token 解出，而非信任请求参数
         removed = await asyncio.to_thread(pipeline.remove_document, document_id, tenant_id)
         return MessageResponseBody(
             status="deleted",

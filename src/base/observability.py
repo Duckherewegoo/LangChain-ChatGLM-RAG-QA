@@ -168,10 +168,12 @@ def _initialize_metrics() -> None:
     _create_metric(
         "request_latency", lambda: Histogram("rag_http_request_duration_seconds", "HTTP request latency.", ["method", "endpoint"])
     )
-    # tenant_id 为高基数 label，生产环境应改为低基数维度（如 tenant_tier）。
+    # 无 label：租户维度放日志/trace，避免 Prometheus series 爆炸。
     _create_metric(
-        "retrieval_documents", lambda: Histogram("rag_retrieved_documents_total", "Documents retrieved per query.", ["tenant_id"])
-    )
+    "retrieval_documents",
+    lambda: Histogram("rag_retrieved_documents_total", "Documents retrieved per query."),
+    ) 
+
     _create_metric("tool_calls_total", lambda: Counter("rag_agent_tool_calls_total", "Tool invocations.", ["tool", "status"]))
     _create_metric("ingested_chunks", lambda: Counter("rag_ingested_chunks_total", "Chunks ingested.", ["source"]))
     _create_metric("rerank_latency", lambda: Histogram("rag_rerank_duration_seconds", "Reranking latency."))
