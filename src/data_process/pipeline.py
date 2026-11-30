@@ -59,7 +59,9 @@ class IngestPipeline:
 
         单文件失败不阻断其他文件；失败信息被记录在 errors 中返回。
 
-        安全说明：path 未做白名单校验，调用方需保证传入可信路径。
+        路径信任边界：本方法不校验 path 是否可读，由调用方保证。HTTP 入口
+        （POST /v1/ingest）已在 handler 层用 ingest.allowed_roots 白名单校验
+        并传入 realpath 后的路径；离线脚本直接调用时需自行限定范围。
 
         幂等性说明：同一 path 重复摄入时，是否覆盖取决于 vector_store.add
         的语义（upsert 或新增）；本管道自身不做"先删后写"。keyword_index
@@ -167,9 +169,15 @@ class IngestPipeline:
             chunks_created=total_created,
             chunks_stored=total_stored,
             bytes_size=total_bytes,
-            # 注（M7）：skipped 字段在 schema 中保留但未实现语义；
-            # 当前恒为 False。如需区分"整批全跳过"，可从 errors + chunks 推断。
-            skipped=False,
+            # skipped 语义：本次请求一个 chunk 都没有落库。调用方据此区分
+            # "全成功"与"扫描到了文件但全被跳过/全失败"——后者 HTTP 仍是 200
+            # （整批尽力而为），不看这个字段就发现不了。
+            skipped=total_stored == 0,
+            reason=(
+                f"{len(errors)} 个文件处理失败，未写入任何文本块"
+                if total_stored == 0 and errors
+                else ("未产生任何文本块" if total_stored == 0 else None)
+            ),
             errors=errors,
         )
 

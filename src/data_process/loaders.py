@@ -1,8 +1,9 @@
 """多格式文档加载器。
 
-安全说明：scan / load 不限制 root 范围，/v1/ingest 的 body.path 由客户端控制，
-暴露到公网前必须加白名单校验（或在部署层限制入口）
-写操作已要求 Bearer token，路径白名单是独立的部署层问题
+安全边界：本模块刻意不做目录白名单——它是通用文件读取组件，不该知道部署
+策略。限制由调用方在入口处强制：API 层用 base.path_policy.assert_path_allowed
+配合 ingest.allowed_roots 校验后，把解析好的真实路径传进来。直接调用本模块的
+离线脚本同样应当自行限定范围。
 """
 
 from __future__ import annotations
@@ -14,6 +15,10 @@ import typing
 from base.exceptions import DocumentLoadError
 
 _MAX_SCAN_DEPTH = 12
+
+# PDF 换页标记：切分器靠它还原每个 chunk 来自第几页。改动前需同步
+# chunker._PAGE_PATTERN，否则页码会静默丢失。
+PAGE_MARKER = "\f"
 
 
 class DocumentLoader:
@@ -114,7 +119,14 @@ def _load_json(path: str) -> tuple[str, dict[str, typing.Any]]:
 
 
 def _load_jsonl(path: str) -> tuple[str, dict[str, typing.Any]]:
-    """逐行解析 JSONL，每行必须是一个独立 JSON 值。"""
+    """逐行解析 JSONL。
+
+    每行必须是一个独立的 JSON 值。与 _load_json 不同，这里**不做**"单对象
+    取 content/text 字段"的兼容：JSONL 的每一行都是一条独立记录，把整行
+    重新序列化成 JSON 才能保证字段不丢、且和摄入时的原文一一对应。
+
+    解析失败行号会原样带进 DocumentLoadError.details，便于定位坏行。
+    """
     items: list[str] = []
     try:
         with open(path, encoding="utf-8") as stream:
@@ -129,12 +141,16 @@ def _load_jsonl(path: str) -> tuple[str, dict[str, typing.Any]]:
                         f"JSONL 第 {lineno} 行解析失败: {exc}",
                         details={"path": path, "line": lineno},
                     ) from exc
-                items.append(json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else str(value))
+                items.append(
+                    json.dumps(value, ensure_ascii=False)
+                    if isinstance(value, (dict, list))
+                    else str(value)
+                )
     except OSError as exc:
         raise DocumentLoadError(f"文件读取失败: {exc}", details={"path": path}) from exc
     if not items:
         raise DocumentLoadError("JSONL 文件为空。", details={"path": path})
-    return "\n".join(items), {"lines": len(items)}
+    return "\n".join(items), {"lines": len(items), "format": "jsonl"}
 
 
 def _load_markdown(path: str) -> tuple[str, dict[str, typing.Any]]:
@@ -143,14 +159,44 @@ def _load_markdown(path: str) -> tuple[str, dict[str, typing.Any]]:
 
 
 def _load_pdf(path: str) -> tuple[str, dict[str, typing.Any]]:
+    """解析 PDF，并把页码随文本一并交给切分器。
+
+    页与页之间用换页标记连接（含 1-based 页码），切分器识别该标记后会把
+    页码写进对应 chunk。没有这一步，PDF 每页都会混进同一个 chunk、引用里
+    的"第N页"永远是空——用户无法回到原文核对。
+
+    整页无文字（扫描件 / 纯图页）不阻断：保留空串占位以维持页码对齐，
+    最终是否为空由 load() 的统一空文档检查决定。
+    """
     try:
         from pypdf import PdfReader
     except ImportError as exc:
         raise DocumentLoadError("PDF 解析需要 pypdf。请安装或转换为文本后重试。", details={"path": path}) from exc
 
-    reader = PdfReader(path)
-    pages = [(page.extract_text() or "") for page in reader.pages]
-    return "\n\n".join(pages), {"pages": len(pages)}
+    try:
+        reader = PdfReader(path)
+        page_texts = [(page.extract_text() or "") for page in reader.pages]
+    except Exception as exc:
+        # pypdf 对损坏 / 加密 PDF 会抛出多种自有异常，统一映射为领域异常，
+        # 避免泄漏库内部类型给调用方。
+        raise DocumentLoadError(f"PDF 解析失败: {exc}", details={"path": path}) from exc
+
+    if not page_texts:
+        raise DocumentLoadError("PDF 不含任何页面。", details={"path": path})
+
+    labeled = [
+        f"{PAGE_MARKER} {number} {PAGE_MARKER}\n{text}".strip()
+        for number, text in enumerate(page_texts, start=1)
+        if text.strip()
+    ]
+    if not labeled:
+        # 有页但一页文字都没抽出来（典型是扫描件），让 load() 的空检查给出结论，
+        # 但把原因说清楚，否则用户只会看到"文档规范化后为空"而不知道该去 OCR。
+        raise DocumentLoadError(
+            "PDF 未能提取到任何文本（可能是扫描件或纯图片 PDF，需先 OCR）。",
+            details={"path": path, "pages": len(page_texts)},
+        )
+    return "\n\n".join(labeled), {"pages": len(page_texts), "format": "pdf", "paged": True}
 
 
 def _load_docx(path: str) -> tuple[str, dict[str, typing.Any]]:
@@ -176,4 +222,4 @@ _LOADERS: dict[str, typing.Callable[[str], tuple[str, dict[str, typing.Any]]]] =
 }
 
 
-__all__ = ["DocumentLoader"]
+__all__ = ["DocumentLoader", "PAGE_MARKER"]

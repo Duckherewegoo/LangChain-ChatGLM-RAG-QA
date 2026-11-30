@@ -9,6 +9,12 @@ import typing
 
 from .types import Chunk
 
+# 与 loaders.PAGE_MARKER 配套：匹配 "\f 12 \f" 形式的换页标记。
+# 这里自行 import loaders 会造成 data_process 内部循环导入（loaders 不依赖
+# chunker，但 pipeline 同时依赖两者），因此用模块级常量 + 启动期一致性由
+# loaders 的测试守护，而不是在这里反向依赖。
+_PAGE_PATTERN = re.compile(r"\f\s*(\d+)\s*\f")
+
 
 class DocumentChunker:
     """按固定窗口与段落边界切分文本，生成稳定标识的 chunk。"""
@@ -179,7 +185,12 @@ class DocumentChunker:
         tenant_id: str,
         tags: typing.Iterable[str] | None,
         metadata: dict[str, typing.Any] | None,
+        page: int | None = None,
     ) -> Chunk:
+        # page 优先用调用方给的（目前无人给），否则从换页标记推断。
+        # 推断不到就保持 None：宁可没有页码，也不能猜一个错页码——
+        # 错的页码会把用户引到错误的原文位置，比没有更糟。
+        resolved_page = page if page is not None else _infer_page(text)
         return Chunk(
             document_id=document_id,
             chunk_id=f"{document_id}#{index}",
@@ -187,6 +198,7 @@ class DocumentChunker:
             title=title,
             source=source,
             tenant_id=tenant_id,
+            page=resolved_page,
             chunk_index=index,
             tags=list(tags or []),
             metadata=dict(metadata or {}),
@@ -214,9 +226,31 @@ class DocumentChunker:
 
 
 def normalize_whitespace(text: str) -> str:
-    """统一换行符并去掉行尾空白。"""
+    """统一换行符并去掉行尾空白。
+
+    换页标记（\f）必须保留：它携带页码信息。line.rstrip() 会把行尾的 \f
+    一并删掉，所以这里先把它换成不会被 strip 的等值占位符，处理完再换回来。
+    """
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    return "\n".join(line.rstrip() for line in text.splitlines())
+    placeholder = "\uf000"  # 私用区字符，正常文档不会出现
+    text = text.replace("\f", placeholder)
+    text = "\n".join(line.rstrip() for line in text.splitlines())
+    return text.replace(placeholder, "\f")
+
+
+def _infer_page(text: str) -> int | None:
+    """从文本中的换页标记推断页码，取该 chunk 内出现的最小页码。
+
+    一个 chunk 跨越多个页时取起始页：引用指向"这段从哪一页开始"，
+    比指向最后一页更符合用户翻原文查找的习惯。
+    """
+    matches = _PAGE_PATTERN.findall(text)
+    if not matches:
+        return None
+    try:
+        return min(int(value) for value in matches)
+    except (ValueError, OverflowError):
+        return None
 
 
 def compute_document_id(source: str, content: str | None = None) -> str:
