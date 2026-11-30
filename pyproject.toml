@@ -127,9 +127,16 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+# pytest-asyncio 1.5 起默认循环作用域将从 function 改为 fixture-scope，
+# 不显式声明会持续抛 PytestDeprecationWarning。这里锁定 function：
+# 本仓库的 async 用例（真实模型异步路径）彼此独立，不共享事件循环资源。
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 pythonpath = ["src"]
+markers = [
+    "integration: 需要真实外部依赖（真实 LLM / 真实服务）的用例。默认不运行；显式传 --integration 才执行，且会强制使用真实组件，任何 Fake 语境下直接失败。",
+]
 
 [tool.pyright]
 include = ["src", "tests"]
