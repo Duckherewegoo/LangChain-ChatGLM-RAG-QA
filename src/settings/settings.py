@@ -23,7 +23,6 @@ from base.exceptions import ConfigurationError
 from base.observability import get_logger
 from model.routing_types import ModelEmbeddingSettings, ModelRouterSettings
 
-
 logger = get_logger(__name__)
 
 
@@ -119,6 +118,14 @@ class IngestSettings(BaseModel):
     supported_extensions: list[str] = Field(
         default_factory=lambda: ["txt", "md", "json", "pdf", "docx"],
     )
+    allowed_roots: list[str] = Field(
+        default_factory=list,
+        description=(
+            "/v1/ingest 允许读取的根目录白名单。空列表表示不限制（仅适合本机开发）。"
+            "每条按 os.path.realpath 解析；body.path 解析后的真实路径必须等于某一根或位于其下，"
+            "符号链接在解析之后才比较，无法通过软链逃出白名单。"
+        ),
+    )
 
 
 class ReviewSettings(BaseModel):
@@ -179,7 +186,14 @@ class AppSettings(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    app_env: str = Field(default="dev", description="dev | staging | prod")
+    # 部署环境是封闭集合：写错时必须在启动期就抛 ConfigurationError，
+    # 而不是让 "dev" 与 "development" 在系统里同时合法却互不等价——
+    # 后者只会在某天有人写下 `if app_env == "prod"` 时静默走错分支。
+    # 默认值与仓库 config/settings.yaml、config/.env.example 保持一致。
+    app_env: typing.Literal["development", "staging", "production"] = Field(
+        default="development",
+        description="部署环境：development | staging | production。经 /healthz 对外暴露。",
+    )
     app_name: str = Field(
         default="enterprise-rag",
         description="应用名，可用 YAML app.name 或 APP_NAME 覆盖",
@@ -196,6 +210,12 @@ class AppSettings(BaseModel):
     guardrails: GuardrailsSettings = Field(default_factory=GuardrailsSettings)
     observability: ObservabilitySettings = Field(default_factory=ObservabilitySettings)
     api: ApiSettings = Field(default_factory=ApiSettings)
+
+
+# AppSettings 的顶层字段名集合。用于校验 RAG_ 环境变量的首段，
+# 在 merge 之前就拦下拼写错误与控制变量，而不是等 extra="forbid" 报一个
+# 指向假键的、难以定位的错误。
+_TOP_LEVEL_FIELDS: frozenset[str] = frozenset(AppSettings.model_fields)
 
 
 def load_settings(
@@ -380,20 +400,41 @@ def _normalize_env_config(env: typing.Mapping[str, str]) -> dict[str, typing.Any
     return result
 
 
+# 加载器自身的控制变量，不是配置项。它们带 RAG_ 前缀，但绝不能被翻译进
+# AppSettings——否则 RAG_CONFIG=config/settings.yaml 会被 split("__") 成段名
+# "config"，凭空造出一个 AppSettings 不认识、又被 extra="forbid" 拒绝的顶层键，
+# 启动直接报 ConfigurationError（配置路径越正常，反而越启动不了）。
+_ENV_CONTROL_KEYS = frozenset({"RAG_CONFIG", "APP_SETTINGS_YAML_FILE"})
+
+
 def _apply_environment(env: typing.Mapping[str, str]) -> dict[str, typing.Any]:
     """将 RAG_ 前缀的扁平环境变量翻译成 AppSettings 期望的嵌套结构。
 
     例如 RAG_MODEL_CHAT__API_KEY=sk-xxx 会变成
         {"model_chat": {"api_key": "sk-xxx"}}
+
+    控制变量（RAG_CONFIG / APP_SETTINGS_YAML_FILE）在此跳过：它们已在
+    _resolve_yaml_path 中消费过，不属于配置数据。
     """
     result: dict[str, typing.Any] = {}
     prefix = "RAG_"
 
     for key, raw in env.items():
+        if key in _ENV_CONTROL_KEYS:
+            continue
         if not key.startswith(prefix):
             continue
         parts = key[len(prefix):].lower().split("__")
         if not parts[0]:
+            continue
+        # 首段必须是 AppSettings 真实存在的顶层字段，否则这个变量是误用
+        # （例如 RAG_CONFIG 之类的控制变量、或拼写错误的段名）。
+        # 静默塞进去只会在 _deep_merge 之后被 extra="forbid" 拒绝，
+        # 报错信息指向 merged 里的假键，排查时极易误导。
+        if parts[0] not in _TOP_LEVEL_FIELDS:
+            logger.warning(
+                "忽略无法映射到配置的 RAG_ 环境变量 | key=%s | 未知顶层段=%r", key, parts[0]
+            )
             continue
         cursor: dict[str, typing.Any] = result
         for segment in parts[:-1]:
