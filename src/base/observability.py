@@ -172,7 +172,7 @@ def _initialize_metrics() -> None:
     _create_metric(
     "retrieval_documents",
     lambda: Histogram("rag_retrieved_documents_total", "Documents retrieved per query."),
-    ) 
+    )
 
     _create_metric("tool_calls_total", lambda: Counter("rag_agent_tool_calls_total", "Tool invocations.", ["tool", "status"]))
     _create_metric("ingested_chunks", lambda: Counter("rag_ingested_chunks_total", "Chunks ingested.", ["source"]))

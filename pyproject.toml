@@ -134,6 +134,9 @@ asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 pythonpath = ["src"]
+filterwarnings = [
+    "ignore::DeprecationWarning:langsmith\\._internal\\._beta_decorator",
+]
 markers = [
     "integration: 需要真实外部依赖（真实 LLM / 真实服务）的用例。默认不运行；显式传 --integration 才执行，且会强制使用真实组件，任何 Fake 语境下直接失败。",
 ]
