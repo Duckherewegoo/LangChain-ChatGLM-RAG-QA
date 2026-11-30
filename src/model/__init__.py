@@ -6,14 +6,14 @@
 import typing
 
 if typing.TYPE_CHECKING:
-    from model.embedding import (
+    from model.embedding import (  # noqa: F401
         EmbedderHealth,
         EmbeddingModel,
         create_embedding_model,
         describe_embedding_health,
         stable_hash,
     )
-    from model.errors import (
+    from model.errors import (  # noqa: F401
         ClassifiedError,
         ModelAPIConnectionError,
         ModelAuthenticationError,
@@ -25,24 +25,24 @@ if typing.TYPE_CHECKING:
         classify_model_error,
         is_retryable,
     )
-    from model.fallback import FallbackAttempt, FallbackExecutor, FallbackResult
-    from model.health import (
+    from model.fallback import FallbackAttempt, FallbackExecutor, FallbackResult  # noqa: F401
+    from model.health import (  # noqa: F401
         HealthReport,
         ProviderHealth,
         check_chain,
         check_provider,
         select_provider,
     )
-    from model.manager import (
+    from model.manager import (  # noqa: F401
         ProviderFactory,
         create_chat_model,
     )
-    from model.protocol import (
+    from model.protocol import (  # noqa: F401
         ChatModel,
         ChatRequest,
         ChatResponse,
     )
-    from model.registry import (
+    from model.registry import (  # noqa: F401
         available_providers,
         clear_registry,
         is_registered,
@@ -50,12 +50,12 @@ if typing.TYPE_CHECKING:
         register_provider,
         resolve_factory,
     )
-    from model.router import (
+    from model.router import (  # noqa: F401
         ModelRoute,
         ModelRouter,
         select_fallback_chain,
     )
-    from model.routing_types import (
+    from model.routing_types import (  # noqa: F401
         ModelCapabilitySettings,
         ModelRouterSettings,
         ModelRoutingEntry,
@@ -70,17 +70,17 @@ def __getattr__(name: str) -> typing.Any:
     同时避免潜在的循环导入死锁。
     """
     if name in ("ChatModel", "ChatRequest", "ChatResponse"):
-        from model.protocol import ChatModel, ChatRequest, ChatResponse
+        from model.protocol import ChatModel, ChatRequest, ChatResponse  # noqa: F401
 
         return locals()[name]
 
     if name in ("ProviderFactory", "create_chat_model"):
-        from model.manager import ProviderFactory, create_chat_model
+        from model.manager import ProviderFactory, create_chat_model  # noqa: F401
 
         return locals()[name]
 
     if name in ("EmbedderHealth", "EmbeddingModel", "create_embedding_model", "describe_embedding_health", "stable_hash"):
-        from model.embedding import (
+        from model.embedding import (  # noqa: F401
             EmbedderHealth,
             EmbeddingModel,
             create_embedding_model,
@@ -102,7 +102,7 @@ def __getattr__(name: str) -> typing.Any:
         "classify_model_error",
         "is_retryable",
     ):
-        from model.errors import (
+        from model.errors import (  # noqa: F401
             ClassifiedError,
             ModelAPIConnectionError,
             ModelAuthenticationError,
@@ -118,12 +118,12 @@ def __getattr__(name: str) -> typing.Any:
         return locals()[name]
 
     if name in ("FallbackAttempt", "FallbackExecutor", "FallbackResult"):
-        from model.fallback import FallbackAttempt, FallbackExecutor, FallbackResult
+        from model.fallback import FallbackAttempt, FallbackExecutor, FallbackResult  # noqa: F401
 
         return locals()[name]
 
     if name in ("HealthReport", "ProviderHealth", "check_chain", "check_provider", "select_provider"):
-        from model.health import HealthReport, ProviderHealth, check_chain, check_provider, select_provider
+        from model.health import HealthReport, ProviderHealth, check_chain, check_provider, select_provider  # noqa: F401
 
         return locals()[name]
 
@@ -135,7 +135,7 @@ def __getattr__(name: str) -> typing.Any:
         "register_provider",
         "resolve_factory",
     ):
-        from model.registry import (
+        from model.registry import (  # noqa: F401
             available_providers,
             clear_registry,
             is_registered,
@@ -147,12 +147,12 @@ def __getattr__(name: str) -> typing.Any:
         return locals()[name]
 
     if name in ("ModelRoute", "ModelRouter", "select_fallback_chain"):
-        from model.router import ModelRoute, ModelRouter, select_fallback_chain
+        from model.router import ModelRoute, ModelRouter, select_fallback_chain  # noqa: F401
 
         return locals()[name]
 
     if name in ("ModelCapabilitySettings", "ModelRouterSettings", "ModelRoutingEntry", "UseCaseBinding"):
-        from model.routing_types import ModelCapabilitySettings, ModelRouterSettings, ModelRoutingEntry, UseCaseBinding
+        from model.routing_types import ModelCapabilitySettings, ModelRouterSettings, ModelRoutingEntry, UseCaseBinding  # noqa: F401
 
         return locals()[name]
 

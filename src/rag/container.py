@@ -280,7 +280,9 @@ class Container:
             review_cfg = self._settings.agent.review
             use_llm = review_cfg.use_llm
             # 已知取舍（P1-5）：审核模型不走 FallbackExecutor。primary 不可用时
-            # 审核直接降级为规则审核（reviewer.py 的 except 分支），而规则审核无法检查越权披露等语义问题。生成链路有 fallback，审核链路没有——这是已知的不对称；修复需让 AnswerReviewer 接受 executor。
+            # 审核直接降级为规则审核（reviewer.py 的 except 分支），而规则审核无法检查
+            # 越权披露等语义问题。生成链路有 fallback，审核链路没有——这是已知的不对称；
+            # 修复需让 AnswerReviewer 接受 executor。
             # 注：agent_runner 与 agent_orchestrator 共享本实例，此取舍对两条路径同时生效。
             model = self.model_router().route("chat").primary if use_llm else None
             self._reviewer = AnswerReviewer(
@@ -542,8 +544,6 @@ def get_container(reload: bool = False) -> Container:
     reload=True 会关闭当前容器并创建新容器——这不是运行期安全操作：
     其他请求若已持有旧容器引用，会拿到已关闭的组件。请仅在启动期与测试使用。
     """
-    global _container
-
     with _container_lock:
         if _container is None:
             return initialize_container()
@@ -555,8 +555,7 @@ def get_container(reload: bool = False) -> Container:
 
 def shutdown_container() -> None:
     """如果存在，关闭当前激活的容器。"""
-    global _container
-
+    global _container  # 本函数会置 None；get_container 只读，不需要 global
     with _container_lock:
         if _container is not None:
             _container.shutdown()

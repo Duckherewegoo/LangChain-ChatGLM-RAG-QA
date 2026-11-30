@@ -410,7 +410,11 @@ def create_app(container: Container | None = None) -> FastAPI:
         )
 
     @app.delete("/v1/documents/{document_id}", response_model=MessageResponseBody)
-    async def delete_document(document_id: str, tenant_id: str = "default", _: None = Depends(require_auth)) -> MessageResponseBody:
+    async def delete_document(
+        document_id: str,
+        tenant_id: str = "default",
+        _: None = Depends(require_auth),
+    ) -> MessageResponseBody:
         pipeline = dependencies.ingest_pipeline()
         # 鉴权由 Depends(require_auth) 覆盖；tenant_id 仍由客户端填写，
         # 多租户场景下应改为从 token 解出，而非信任请求参数

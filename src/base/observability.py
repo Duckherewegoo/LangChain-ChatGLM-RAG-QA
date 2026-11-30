@@ -25,7 +25,7 @@ except ImportError:
     _PROMETHEUS_AVAILABLE = False
 
 # 请求上下文
-_REQUEST_CONTEXT: ContextVar[dict[str, typing.Any]] = ContextVar("request_context", default={})
+_REQUEST_CONTEXT: ContextVar[dict[str, typing.Any] | None] = ContextVar("request_context", default=None)
 
 # 指标注册表
 _METRIC_REGISTRY: dict[str, typing.Any] = {}
@@ -42,7 +42,7 @@ def _patch_log_record(record: dict[str, typing.Any]) -> None:
     - request_id：从 ContextVar 实时读取，避免模块级 logger 在 import 时固化；
     - module：未显式 bind 时用记录来源名兜底（第三方日志由此获得可读模块名）。
     """
-    record["extra"]["request_id"] = _REQUEST_CONTEXT.get().get("request_id", "-")
+    record["extra"]["request_id"] = (_REQUEST_CONTEXT.get() or {}).get("request_id", "-")
     record["extra"].setdefault("module", record["name"])
 
 
@@ -123,12 +123,12 @@ def start_request(request_id: str | None = None) -> str:
 
 def request_id() -> str:
     """返回当前请求的关联标识符。"""
-    return _REQUEST_CONTEXT.get().get("request_id", "")
+    return (_REQUEST_CONTEXT.get() or {}).get("request_id", "")
 
 
 def finish_request() -> float:
     """清理请求上下文并返回耗时（秒）。"""
-    ctx = _REQUEST_CONTEXT.get()
+    ctx = _REQUEST_CONTEXT.get() or {}
     start = ctx.get("start_time", 0.0)
     elapsed = time.perf_counter() - start
     _REQUEST_CONTEXT.set({})

@@ -1,12 +1,18 @@
+import typing
+
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 _bearer = HTTPBearer(auto_error=False)
 
+_BearerDep = typing.Annotated[
+    HTTPAuthorizationCredentials | None, Depends(_bearer)
+]
+
 
 async def require_auth(
     request: Request,
-    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    credentials: _BearerDep,
 ) -> None:
     """写操作鉴权：请求头必须携带 Authorization: Bearer <token>。
 

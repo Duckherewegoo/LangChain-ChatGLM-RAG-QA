@@ -67,7 +67,7 @@ class VectorStore(abc.ABC):
     @abc.abstractmethod
     def list_all(self) -> list[VectorRecord]:
         """返回全集合的所有记录，用于索引回填等离线场景。
-    
+
         不做租户过滤：调用方按需自行过滤。大库场景下本方法会一次性
         拉取全部记录，只应在启动期或索引重建时调用。
         """
