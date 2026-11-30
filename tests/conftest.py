@@ -1,7 +1,15 @@
 """pytest 共享 Fixture 与确定性 Fake 实现。
 
-所有测试组件均不依赖网络与模型下载，向量库和 Embedding 都使用进程内
-内存实现，模型通过注册表注入 FakeChatModel。
+两套运行模式，由 --integration 开关选择，二者互斥：
+
+默认（不传 --integration）：只跑确定性测试。模型是注册表里的 FakeChatModel，
+向量库与 Embedding 都是进程内内存实现，不联网、不下载模型、不需要凭证。
+CI 与本地开发走这条路径。
+
+传 --integration：只跑标记为 integration 的用例，并且**强制真实**——
+FakeChatModel 不再注册，任何不小心用了 Fake 的用例都会在这里失败而不是
+悄悄通过。真实凭证来自环境变量（MODEL_CHAT_API_KEY 等），缺失即 skip，
+绝不会退化成 Fake。
 """
 
 from __future__ import annotations
@@ -12,7 +20,7 @@ import typing
 import pytest
 
 from model.protocol import ChatModel, ChatRequest, ChatResponse
-from model.registry import clear_registry, register_provider
+from model.registry import is_registered, register_provider
 from model.routing_types import (
     ModelRouterSettings,
     ModelRoutingEntry,
@@ -33,6 +41,45 @@ if typing.TYPE_CHECKING:
     from collections.abc import Sequence
 
 _FAKE_PROVIDER = "fake"
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """注册 --integration 开关。"""
+    parser.addoption(
+        "--integration",
+        action="store_true",
+        default=False,
+        help=(
+            "只运行标记为 @pytest.mark.integration 的用例（真实 LLM / 真实服务）。"
+            "不传此参数时，integration 用例会被整体跳过，且全程使用 Fake 组件。"
+        ),
+    )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """登记自定义 marker，避免 --strict-markers 报错。"""
+    config.addinivalue_line(
+        "markers",
+        "integration: 需要真实外部依赖（真实 LLM / 真实服务）的用例",
+    )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """按模式筛选用例，并让"忘了标记"的测试在集成模式下暴露出来。
+
+    - 非集成模式：跳过所有 integration 用例（原因写清楚，便于发现"测试没跑"）。
+    - 集成模式：反向跳过所有非 integration 用例。这样一次运行里不可能出现
+      "一部分真、一部分假"——要么全真，要么全假。
+    """
+    integration = config.getoption("--integration")
+    skip_integration = pytest.mark.skip(reason="需要 --integration 开关（真实 LLM）")
+    skip_unit = pytest.mark.skip(reason="非 integration 用例，本次只跑 --integration")
+    for item in items:
+        marked = "integration" in item.keywords
+        if integration and not marked:
+            item.add_marker(skip_unit)
+        elif not integration and marked:
+            item.add_marker(skip_integration)
 
 
 class FakeChatModel:
@@ -208,12 +255,64 @@ def app_settings() -> AppSettings:
     )
 
 
+def _drop_fake_provider() -> None:
+    """只撤销本 fixture 注册的 Fake，不动注册表里的其他条目。
+
+    注册表是模块级全局单例，真实 provider（zhipu / deepseek / qwen ...）由
+    src/model/providers/*.py 的**import 副作用**注册。早期实现在 teardown 里
+    调用 clear_registry() 全表清空，于是：某个用例先 import 了 providers 模块
+    → 真实 provider 进入注册表 → teardown 把整张表清光 → 之后任何按配置解析
+    "zhipu" 的用例都以 ConfigurationError 失败。表现为
+    test_router_resolves_chat_chain_order 只在全量跑时红、单跑必绿——
+    典型的测试间顺序耦合，被测代码本身没有问题。
+
+    这里改为只移除自己登记的名字，别人注册的条目原样留在表里。
+    """
+    if is_registered(_FAKE_PROVIDER):
+        # 注册表没有单条删除 API，取回现有条目后重建除 fake 之外的部分。
+        from model import registry as _registry
+
+        with _registry._registry_lock:
+            _registry._REGISTRY.pop(_FAKE_PROVIDER, None)
+
+
 @pytest.fixture(autouse=True)
-def _register_fake_provider() -> typing.Iterator[None]:
-    """注册并清理确定性 Fake 提供者。"""
-    register_provider(_FAKE_PROVIDER, FakeChatModel)
-    yield
-    clear_registry()
+def _register_fake_provider(request: pytest.FixtureRequest) -> typing.Iterator[None]:
+    """注册并清理确定性 Fake 提供者。
+
+    集成模式下**不注册**：这是刻意的防线。如果某个用例在集成模式下仍然
+    resolve 到 fake provider，它会因为提供者未注册而直接失败，
+    而不是安静地用一个假模型跑出绿色结果。
+
+    teardown 只撤销 fake 自己（见 _drop_fake_provider），不清空整张注册表。
+    集成模式下同样如此：真实 provider 残留是**正确**状态——被测代码在集成
+    模式下本就该看到环境里真实存在的 provider；把表清空反而会制造
+    "凭空少了个 provider"的顺序相关失败。
+    """
+    if not request.config.getoption("--integration"):
+        register_provider(_FAKE_PROVIDER, FakeChatModel)
+    try:
+        yield
+    finally:
+        _drop_fake_provider()
+
+
+@pytest.fixture(scope="session")
+def live_credentials() -> dict[str, str]:
+    """集成测试所需的真实凭证；缺失则整个集成用例 skip。
+
+    只读环境变量，绝不提供任何默认值——一旦有默认值，就会有人在本地
+    跑出一个"通过"的集成测试，而它实际连的是别人的服务或根本没连上。
+    """
+    api_key = os.environ.get("MODEL_CHAT_API_KEY", "").strip()
+    if not api_key:
+        pytest.skip("未设置 MODEL_CHAT_API_KEY，跳过真实 LLM 集成测试。")
+    return {
+        "api_key": api_key,
+        "provider": os.environ.get("MODEL_CHAT_PROVIDER", "").strip(),
+        "model_name": os.environ.get("MODEL_CHAT_MODEL_NAME", "").strip(),
+        "base_url": os.environ.get("MODEL_CHAT_BASE_URL", "").strip(),
+    }
 
 
 @pytest.fixture

@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
-
 from rag.container import Container
-from settings import AppSettings, RetrievalSettings, KeywordSettings
+from settings import AppSettings, KeywordSettings
 
 
 def _container_with(settings: AppSettings, store, embedder) -> Container:

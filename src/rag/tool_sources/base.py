@@ -5,7 +5,7 @@ from __future__ import annotations
 import typing
 from abc import ABC, abstractmethod
 
-from base.exceptions import ToolExecutionError
+from base.exceptions import ToolExecutionError  # noqa: F401  re-export：包 __init__ 从此再导出
 from rag.tool_types import ToolContext, ToolSpec
 
 

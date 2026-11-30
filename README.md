@@ -257,7 +257,7 @@ python -m src.base.main
 | Agent 预算 | 最大步数、超时 | 见 `config/settings.yaml` |
 | 安全策略 | 注入防护、白名单 | 见 `config/settings.yaml` |
 
-> **注意**：`RETRIEVAL_FUSION_*` / `RETRIEVAL_KEYWORD_*` 的部分字段当前需通过 `RAG_` 前缀的环境变量配置（例如 `RAG_RETRIEVAL__FUSION__TYPE=rrf`）。这是已知限制，详见下方「已知限制」。
+> **提示**：扁平形式（`RETRIEVAL_FUSION_TYPE=rrf`、`RETRIEVAL_KEYWORD_ENABLED=true`）与双下划线形式（`RAG_RETRIEVAL__FUSION__TYPE=rrf`）都可用，均由 `tests/test_contract_regressions.py` 覆盖。带 `RAG_` 前缀的加载控制变量（`RAG_CONFIG`）不会被当成配置段。
 
 ---
 
@@ -488,14 +488,11 @@ AI 写注释时倾向"描述意图"，实现时可能没跟上。至少 6 处 do
 
 ### 错误类型 3：配置声明 > 消费
 
-AI 写 schema 时倾向"把可能用到的都写上"，handler 实现时只接一部分。11 个字段声明但未消费：
+AI 写 schema 时倾向"把可能用到的都写上"，handler 实现时只接一部分。典型例子：`max_history_messages` 曾长期只被 `/v1/answer` 读取，`/v1/agent/stream` 用模块常量 8；`additional_context` 被 schema 接收、handler 丢弃，而 HTTP 仍返回 200。两处均已修复，并由 `tests/test_contract_regressions.py` 锁住跨路径一致性。
 
-- `AnswerRequest.model` / `use_case` / `additional_context`；
-- `AgentRequest.use_case` / `model` / `use_model_fallback`；
-- `Settings.score_threshold` / `hybrid_weight` / `rerank.top_k` / `keyword.top_k`；
-- `RetrievedContext.truncated`。
+**审查方法**：每个 `Field(...)` 都要有消费点。用 `grep -rn "field_name"` 确认至少有一处读它，否则删掉；同一个配置项被多条路径消费时，测试要断言各路径行为一致，而不只是各自能跑。
 
-**审查方法**：每个 `Field(...)` 都要有消费点。用 `grep -rn "field_name"` 确认至少有一处读它，否则删掉。
+另有几处是"注释说未消费、实际已消费"的反向漂移，修文档即可：`use_case` 进模型路由、`RetrievedContext.truncated` 是融合截断的内部中间量、`score_threshold` / `hybrid_weight` / `rerank.top_k` / `keyword.top_k` 已从配置中删除。
 
 ### 我从这个项目学到的方法
 
@@ -525,10 +522,10 @@ review 条件节点，但图路径的审核是单 Reviewer 调用，不是 orche
 
 ### 安全与测试
 
-- **无鉴权**：个人展示项目，`/v1/ingest` 和 `/v1/documents` 无认证，`body.path` 无路径白名单。生产部署必须加 API key + `allowed_roots` 路径限制；
+- **摄入路径**：`/v1/ingest` 的 `body.path` 由调用方控制，未做路径白名单（`allowed_roots`）。写操作已有 Bearer token 鉴权；生产部署仍应限制可扫描根目录，避免读取进程可访问的任意路径；
 - **摄入健壮性**：`.jsonl` 文件加载路径使用 `json.load`，对 JSONL 格式会失败；`_load_text` 的 `OSError` 未转 `DocumentLoadError`，单个权限失败可能阻断批量；
 - **PDF 页码**：当前 PDF 解析不保留页码信息到 chunk 级，引用只到文档级；
-- **测试缺口**：三条路径的端到端冒烟测试不完整。
+- **测试缺口**：三条路径的端到端冒烟测试仍不完整。历史窗口、`additional_context`、回退链中断、`app_env` 取值、配置加载等跨文件契约已由 `tests/test_contract_regressions.py` 覆盖（不依赖真实 LLM）。
 
 ---
 
