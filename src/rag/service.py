@@ -77,6 +77,7 @@ class RAGService:
 
     def __init__(
         self,
+        *,
         retrieval: RetrievalPipeline,
         chat_model: ChatModel,
         executor: FallbackExecutor,

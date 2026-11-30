@@ -108,6 +108,7 @@ class AgentDependencies:
         rag_service: RAGService,
         tool_registry: ToolRegistry,
         guardrails: Guardrails,
+        *,
         agent_settings: AgentSettings,
         guardrails_settings: GuardrailsSettings,
         listener: AgentEventListener | None = None,
@@ -945,6 +946,7 @@ def _event_field(payload: typing.Any, name: str) -> typing.Any:
 
 
 def create_agent_runner(
+    *,
     executor: FallbackExecutor,
     rag_service: RAGService,
     tool_registry: ToolRegistry,
