@@ -201,7 +201,7 @@ class ToolRegistry:
 
 
 def create_rag_tool_registry(
-    service: "RAGService",
+    service: RAGService,
     allowed_tools: typing.Iterable[str] | None = None,
 ) -> ToolRegistry:
     """创建一个包含检索和引用工具的注册表。
@@ -407,6 +407,27 @@ class Guardrails:
                 f"智能体超出了最大迭代次数：{maximum}。",
                 details={"max_iterations": maximum, "iteration": iteration},
             )
+
+    def check_history(self, history: typing.Any) -> int:
+        """校验对话历史的形状，并返回生效的历史窗口上限。
+
+        历史来自客户端，可能是任意 JSON；这里只做结构性校验——不是数组就拒绝。
+        超长不报错：按窗口截断是正常业务路径，不是安全事件，交给 HistoryWindow。
+
+        返回上限而不是让调用方自己读配置，是为了让"上限是多少"只有一个解释点：
+        RAGService 与 AgentRunner 都拿这个返回值去构造 HistoryWindow，
+        三条产品路径因此不可能再各自算出不同的数字。
+
+        负数与 0 一律归一为 0（不带历史）。裸切片 history[-0:] 等价于
+        history[0:]，会返回全部历史——与意图正好相反，且不会抛任何异常。
+        """
+        if not isinstance(history, (list, tuple)):
+            raise ValidationError(
+                "history 必须是数组。",
+                details={"rule": "history_type", "actual": type(history).__name__},
+            )
+        limit = getattr(self._guardrails_settings, "max_history_messages", 0)
+        return limit if isinstance(limit, int) and limit > 0 else 0
 
     def check_tool_calls(self, count: int) -> None:
         """当智能体调用工具次数过多时抛出异常。"""

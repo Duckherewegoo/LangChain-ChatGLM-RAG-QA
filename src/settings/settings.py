@@ -23,6 +23,7 @@ from base.exceptions import ConfigurationError
 from base.observability import get_logger
 from model.routing_types import ModelEmbeddingSettings, ModelRouterSettings
 
+
 logger = get_logger(__name__)
 
 
@@ -237,28 +238,32 @@ def _resolve_yaml_path(config_path: str | os.PathLike[str] | None) -> Path | Non
     """按显式参数 → 环境变量 → 项目默认路径 → CWD 的顺序解析 YAML 路径。"""
     if config_path:
         candidate = Path(config_path).expanduser()
-        if candidate.exists():
-            return candidate
-        raise ConfigurationError(f"配置路径不存在: {candidate}")
+        if not candidate.exists():
+            raise ConfigurationError(f"配置路径不存在: {candidate}")
+        return candidate
 
     env_path = os.environ.get("RAG_CONFIG") or os.environ.get("APP_SETTINGS_YAML_FILE")
     if env_path:
         candidate = Path(env_path).expanduser()
-        if candidate.exists():
-            return candidate
-        raise ConfigurationError(f"RAG_CONFIG 指定的文件不存在: {candidate}")
-
-    project_root = Path(__file__).resolve().parents[1]
-    candidate = project_root / "config" / "settings.yaml"
-    if candidate.exists():
+        if not candidate.is_absolute():                    # 相对 RAG_CONFIG 相对仓库根解析
+            candidate = Path(__file__).resolve().parents[2] / candidate
+        if not candidate.exists():
+            raise ConfigurationError(f"RAG_CONFIG 指定的文件不存在: {candidate}")
         return candidate
 
-    cwd_candidate = Path.cwd() / "config" / "settings.yaml"
-    if cwd_candidate.exists():
-        return cwd_candidate
+    # src/settings/settings.py → parents[2] 为仓库根。
+    for root in (Path(__file__).resolve().parents[2], Path.cwd()):
+        candidate = root / "config" / "settings.yaml"
+        if candidate.exists():
+            return candidate
 
+    # 走到这里是"全项目零配置运行"：所有值取 pydantic 默认值。
+    # 不抛异常（允许纯环境变量启动)
+    logger.warning(
+        "未找到 config/settings.yaml，全部使用内置默认值 | 搜索根=%s | 可通过 RAG_CONFIG 显式指定",
+        Path(__file__).resolve().parents[2],
+    )
     return None
-
 
 def _load_yaml_safely(path: Path) -> dict[str, typing.Any]:
     """读取 YAML 文件；解析失败或顶层非 dict 时抛出 ConfigurationError。"""

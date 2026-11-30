@@ -32,7 +32,7 @@ from rag.agent_events import (
 )
 from rag.retrieval import RetrievedContext
 from rag.reviewer import AnswerReviewer, ReviewReport
-from rag.roles import enterprise_qa_definition
+from rag.roles import Blackboard, HistoryWindow, enterprise_qa_definition
 from rag.service import AnswerResult, RAGService
 from rag.tool_types import ToolContext
 from rag.tools import Guardrails, ToolCallRecord, ToolRegistry
@@ -42,9 +42,6 @@ if typing.TYPE_CHECKING:
     from settings import AgentSettings, GuardrailsSettings
 
 logger = get_logger(__name__)
-
-# 保留的最近历史消息条数；如需可配置，迁移到 AgentSettings。
-_MAX_HISTORY_MESSAGES = 8
 
 
 def _build_system_prompt() -> str:
@@ -847,14 +844,27 @@ class AgentRunner:
             ) from exc
 
     def _build_state(self, request: AgentRequest) -> AgentState:
-        return AgentState(
+        """把请求映射为图的初始状态。
+
+        上限每次现读依赖，不落模块级单例：单例在 import 时定型，配置热更新对
+        它无效，还会让测试用例之间互相污染。question 只取自 board，
+        AgentState.question 不再重复抄 request，避免同一份数据两个来源。
+        """
+        limit = self._dependencies.guardrails.check_history(request.history)
+        board = Blackboard(
             request_id=request.request_id,
-            question=request.question,
+            original_question=request.question,
             tenant_id=request.tenant_id,
+            history=list(request.history),
+        )
+        return AgentState(
+            request_id=board.request_id,
+            question=board.original_question,
+            tenant_id=board.tenant_id,
             owner_id=request.owner_id,
             allowed_sources=list(request.allowed_sources),
             additional_context=request.additional_context,
-            messages=_history_messages(request),
+            messages=HistoryWindow(limit).build(board.history, board.original_question),
         )
 
 
@@ -875,13 +885,6 @@ class _ToolContext(ToolContext):
         self._state = state
 
 
-def _history_messages(request: AgentRequest) -> list[dict[str, typing.Any]]:
-    messages: list[dict[str, typing.Any]] = []
-    for entry in request.history[-_MAX_HISTORY_MESSAGES:]:
-        if entry.get("role") in {"user", "assistant"}:
-            messages.append({"role": entry["role"], "content": entry.get("content", "")})
-    messages.append({"role": "user", "content": request.question})
-    return messages
 
 
 def _build_agent_response(request: AgentRequest, final_state: typing.Any, elapsed_seconds: float) -> AgentResponse:

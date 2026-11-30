@@ -55,6 +55,10 @@ class OrchestratorRequest(BaseModel):
     owner_id: str | None = None
     allowed_sources: list[str] = Field(default_factory=list)
     request_id: str = Field(default_factory=lambda: uuid.uuid4().hex)
+    # 调用方补充的背景信息，原样进入 Reasoner 的系统提示。
+    # 它不是检索证据——不参与权限判定，也不能替代引用；仅用于补充语境
+    # （如"本次回答面向财务部门"）。为空表示无附加上下文。
+    additional_context: str | None = None
 
 
 class OrchestratorResponse(BaseModel):
@@ -377,6 +381,7 @@ class AgentOrchestrator:
             request_id=request.request_id,
             original_question=request.question,
             tenant_id=request.tenant_id,
+            additional_context=request.additional_context,
         )
         board.metadata["trail"] = trail
         return board

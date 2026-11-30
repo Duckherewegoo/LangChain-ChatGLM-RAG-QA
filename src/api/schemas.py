@@ -24,7 +24,10 @@ class AnswerRequestBody(BaseModel):
     top_k: int | None = Field(default=None, ge=1, le=100)
     history: list[dict[str, str]] = Field(default_factory=list)
     additional_context: str | None = Field(
-        default=None, description="预留：当前 handler 不消费",
+        default=None,
+        description="补充背景语境。/v1/answer 不消费（单轮路径无角色提示词）；"
+        "/v1/agent 与 /v1/agent/stream 会送入 Reasoner 的系统提示，"
+        "作为语境而非证据，不参与引用与权限判定。",
     )
     model: str | None = Field(
         default=None, description="预留：当前不参与路由，由服务端配置决定",
@@ -44,7 +47,9 @@ class AgentRequestBody(BaseModel):
     history: list[dict[str, str]] = Field(default_factory=list)
     additional_context: str | None = Field(
         default=None,
-        description="仅 /v1/agent/stream 消费；/v1/agent 丢弃并告警",
+        description="补充背景语境。/v1/agent 与 /v1/agent/stream 均消费，"
+        "送入 Reasoner 的系统提示；作为语境而非证据，"
+        "不参与引用编号与权限判定。",
     )
     use_case: str = Field(
         default="agent", description="预留：当前 handler 丢弃，不参与路由",

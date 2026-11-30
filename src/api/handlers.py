@@ -55,9 +55,9 @@ def _to_orchestrator_request(
 ) -> OrchestratorRequest:
     """把 API 请求映射为 OrchestratorRequest。
 
-    注意（M5）：OrchestratorRequest 不支持 top_k / model / use_case /
-    additional_context —— 这些字段在 AnswerRequest / AgentRequest 上有，
-    但编排器本身不消费。如需要请先扩展 OrchestratorRequest。
+    注意（M5）：top_k / model / use_case 在 AnswerRequest / AgentRequest 上有，
+    但编排器不消费——它们只作用于 /v1/answer 的检索与模型路由。
+    additional_context 例外：编排器支持并会送入 Reasoner 的提示词。
 
     注意（P1-2）：AnswerRequest 没有 request_id 字段；AgentRequest 有。
     有则透传，无则让 OrchestratorRequest 自行生成 uuid4。
@@ -68,6 +68,7 @@ def _to_orchestrator_request(
         tenant_id=request.tenant_id,
         owner_id=request.owner_id,
         allowed_sources=list(request.allowed_sources),
+        additional_context=request.additional_context,
         **({"request_id": request_id} if request_id else {}),
     )
 
@@ -75,23 +76,16 @@ def _to_orchestrator_request(
 async def _run_via_orchestrator(
     container: Container,
     request: AnswerRequest | AgentRequest,
-    additional_context: str | None,
 ) -> AgentResponse:
     """把请求提交给手写多角色编排器。
 
     编排器执行 retrieve → reason → review（审核阻断时按配置重试）。
+    字段映射（含 additional_context）统一在 _to_orchestrator_request 完成，
+    本函数不再单独处理任何字段。
     注意（P0-1）：本函数不使用 LangGraph —— 它只是 orchestrator 的适配器。
     LangGraph 运行时（agent_runner）在 server.py 单独装配，不经此函数。
     """
-    orchestrator_request = _to_orchestrator_request(request)
-
-    if additional_context:
-        logger.warning(
-            "additional_context 未在编排器中使用，已忽略 | request_id=%s",
-            orchestrator_request.request_id,
-        )
-
-    return await _run_orchestrator(container, orchestrator_request)
+    return await _run_orchestrator(container, _to_orchestrator_request(request))
 
 
 async def _run_orchestrator(

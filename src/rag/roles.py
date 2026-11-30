@@ -131,6 +131,13 @@ class Blackboard(BaseModel):
 
     request_id: str
     original_question: str = ""
+    # 原始对话历史（未截断）。由 API/handler 层写入，由 HistoryWindow 读取。
+    # 它是输入而非某个角色的产出，因此不参与角色契约，但会随 snapshot() 输出，
+    # 便于审计"这一轮模型到底看到了哪些历史"。
+    history: list[dict[str, str]] = Field(default_factory=list)
+    # 调用方补充的背景语境（输入，非角色产出）。Reasoner 会把它写进系统提示，
+    # 但明确标注为"非证据"，因此不进入引用编号，也不影响权限判定。
+    additional_context: str | None = None
     tenant_id: str = "default"
     evidence: list[dict[str, typing.Any]] = Field(default_factory=list)
     answer: str | None = None
@@ -149,6 +156,51 @@ class Blackboard(BaseModel):
     def snapshot(self) -> dict[str, typing.Any]:
         """返回一份可序列化的副本，用于审计与 API 响应。"""
         return self.model_dump(exclude_none=True)
+
+
+class HistoryWindow:
+    """对话历史的窗口策略——决定本轮能把对话往回看多远。
+
+    为什么是对象而不是模块级函数：limit<=0 的边界语义（"不带历史"）只会在这里
+    实现一次。裸写 ``history[-limit:]`` 时 limit=0 等价于 ``history[0:]``，会
+    返回**全部**历史，与意图正好相反——这类错误不抛异常，只是悄悄把上下文撑爆。
+    归一化的唯一落点是 __init__，调用方无法绕过。
+
+    RAGService（单轮）与 AgentRunner（流式）共用本类，因此在"同一份 history、
+    同一个 limit"下必然产出逐条相同的消息序列。这不是靠测试盯住的约定，
+    而是结构上不可能漂移——修一处即修全部。
+    """
+
+    def __init__(self, limit: int) -> None:
+        # 负数同样归一到 0：负索引在切片里表示"从末尾倒数"，与本配置无关。
+        self._limit = limit if limit > 0 else 0
+
+    @property
+    def limit(self) -> int:
+        """生效的历史条数上限；0 表示不带历史。"""
+        return self._limit
+
+    def trim(self, history: typing.Sequence[typing.Mapping[str, str]]) -> list[dict[str, str]]:
+        """截取窗口内的历史，只保留 user / assistant。
+
+        system 及未知角色一律丢弃：历史由客户端提供且会被直接拼进模型消息，
+        放行 system 等于给调用方开一条注入系统提示的通道。
+        """
+        if self._limit == 0 or not history:
+            return []
+        return [
+            {"role": entry["role"], "content": entry.get("content", "")}
+            for entry in history[-self._limit:]
+            if entry.get("role") in {"user", "assistant"}
+        ]
+
+    def build(
+        self,
+        history: typing.Sequence[typing.Mapping[str, str]],
+        question: str,
+    ) -> list[dict[str, str]]:
+        """截取历史并追加当前问题，得到可直接送入模型的消息序列。"""
+        return [*self.trim(history), {"role": "user", "content": question}]
 
 
 class RetrieverRole(Role):
@@ -227,11 +279,19 @@ class ReasonerRole(Role):
             )
             or "（当前无可用证据）"
         )
+        # 附加上下文是语境补充，不是证据：与带编号证据分区呈现，
+        # 且明确禁止从中取事实，避免它绕过"答案必须可追溯"的约束。
+        context_section = (
+            f"附加上下文（仅用于理解提问背景，不是证据，不得作为事实来源引用）：\n{blackboard.additional_context}\n\n"
+            if blackboard.additional_context
+            else ""
+        )
         return (
             "你是企业知识库的答案综合者。只依据下列带编号证据作答，并为关键结论标注编号。\n"
             "证据之外的信息一律不得使用。证据不足时，明确说明无法确认。\n"
             "证据之间存在冲突时，并列呈现不同说法，不要自行裁定。\n\n"
             f"原始问题：{blackboard.original_question}\n\n"
+            f"{context_section}"
             f"证据：\n{evidence_text}\n\n"
             "请给出答案："
         )
@@ -353,6 +413,7 @@ __all__ = [
     "ReasonerRole",
     "RetrieverRole",
     "ReviewerRole",
+    "HistoryWindow",
     "Role",
     "RoleDefinition",
     "enterprise_qa_definition",

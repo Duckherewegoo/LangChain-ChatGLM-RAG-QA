@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from base.exceptions import ModelInvocationError, RetrievalError, ValidationError
 from base.observability import get_logger
 from model import ChatModel, ChatRequest, ChatResponse, FallbackExecutor, FallbackResult
+from rag.roles import HistoryWindow
 
 if typing.TYPE_CHECKING:  # 仅用于类型检查
     from model.embedding import EmbeddingModel
@@ -170,17 +171,18 @@ class RAGService:
         )
 
     def _build_prompt(
-    self, question: str, context: RetrievedContext, history: list[dict[str, str]],
+        self,
+        question: str,
+        context: RetrievedContext,
+        history: list[dict[str, str]],
     ) -> list[dict[str, str]]:
+        """组装单轮路径送入模型的消息。
+
+        历史窗口与 /v1/agent、/v1/agent/stream 共用 HistoryWindow，三条路径
+        在同一份 history 与同一个 limit 下得到逐条相同的对话前缀。
+        """
         messages: list[dict[str, str]] = [{"role": "system", "content": _SYSTEM_PROMPT}]
-        history_limit = max(0, self._guardrails.max_history_messages)
-
-        for entry in history[-history_limit:] if history_limit else []:
-            role = entry.get("role")
-            if role not in {"user", "assistant"}:
-                continue
-            messages.append({"role": role, "content": entry.get("content", "")})
-
+        messages.extend(HistoryWindow(self._guardrails.max_history_messages).build(history, question))
 
         if not context.is_empty():
             messages.append(
@@ -189,7 +191,6 @@ class RAGService:
                     "content": f"以下为受权限控制的检索上下文，编号对应最终引用：\n{_format_context(context)}",
                 }
             )
-        messages.append({"role": "user", "content": question})
         return messages
 
     @staticmethod

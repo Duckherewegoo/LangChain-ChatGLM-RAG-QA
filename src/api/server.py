@@ -11,7 +11,8 @@
 
 安全说明：
 写操作（/v1/ingest、DELETE /v1/documents）要求 Authorization: Bearer <token>，
-token 未配置时鉴权不启用。/v1/ingest 的 body.path 仍未做路径白名单校验，
+token 未配置时鉴权不启用。/v1/ingest 的 body.path 受
+ingest.allowed_roots 白名单约束（空列表=不限制，仅供本机开发）。
 暴露公网前需在部署层限制入口。
 """
 
@@ -61,6 +62,7 @@ from base.observability import (
     request_id,
     start_request,
 )
+from base.path_policy import assert_path_allowed
 from rag.agent import AgentRequest
 from rag.agent_events import AgentEventType
 from rag.container import Container, get_container
@@ -279,11 +281,12 @@ def create_app(container: Container | None = None) -> FastAPI:
     async def run_agent(body: AgentRequestBody) -> AgentResponseBody:
         dependencies.guardrails().check_question(body.question)
         runtime_request = _to_agent_request(body)
-        response = await _run_via_orchestrator(dependencies, runtime_request, body.additional_context)
+        response = await _run_via_orchestrator(dependencies, runtime_request)
 
         # trail_store 是 Container 的属性，不是 AgentRunner 的
         # 注（P1-4）：只有本端点写 trail_store；/v1/answer 不写。
-        # /v1/agent/stream 拿到的是事件流而非完整 AgentResponse，无法直接 put；其 review_status 与审计轨迹当前不可通过 /v1/agent/{id}/trail 查询——
+        # /v1/agent/stream 拿到的是事件流而非完整 AgentResponse，无法直接 put；
+        # 其 review_status 与审计轨迹当前不可通过 /v1/agent/{id}/trail 查询。
         # 这是已知缺口，修复需让 AgentRunner.stream 在结束时暴露 trail。
 
         dependencies.trail_store.put(response.request_id, response.trail)
@@ -376,11 +379,17 @@ def create_app(container: Container | None = None) -> FastAPI:
     @app.post("/v1/ingest", response_model=IngestResponseBody)
     async def ingest(body: IngestRequestBody, _: None = Depends(require_auth)) -> IngestResponseBody:
         pipeline = dependencies.ingest_pipeline()
-        # 路径白名单仍未做：body.path 由客户端控制，生产环境应在部署层限制入口或加 allowed_roots。
+        # 路径白名单：body.path 由客户端控制，必须先校验再交给 loader。
+        # 校验放在这里而不是 loader 内部，是因为"允许读哪些目录"属于部署策略
+        # （ingest.allowed_roots），loader 作为通用组件不该知道配置。
+        # resolve 后统一传真实路径，避免下游再次 realpath 得到不同结果。
+        resolved_path = assert_path_allowed(
+            body.path, dependencies.settings.ingest.allowed_roots
+        )
         # M4：ingest_path 是同步大文件操作，提交到线程池，避免阻塞事件循环
         stats = await asyncio.to_thread(
             pipeline.ingest_path,
-            body.path,
+            resolved_path,
             tenant_id=body.tenant_id,
             owner_id=body.owner_id,
             embedder=dependencies.embedder(),
@@ -394,6 +403,9 @@ def create_app(container: Container | None = None) -> FastAPI:
             scanned=stats.scanned,
             chunks_stored=stats.chunks_stored,
             bytes_size=stats.bytes_size,
+            # 逐文件失败明细必须回传：整批是"尽力而为"（单文件失败不阻断），
+            # 不回传的话调用方看到 200 + 部分 chunks，无从知道有文件被跳过了。
+            errors=list(stats.errors),
             request_id=request_id() or None,
         )
 
