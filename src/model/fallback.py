@@ -116,7 +116,11 @@ class FallbackExecutor:
         return _finalize(result)
 
     async def ainvoke(self, request: ChatRequest) -> FallbackResult:
-        """在回退链上异步执行请求。"""
+        """在回退链上异步执行请求。
+
+        与 invoke 保持同一条语义：命中不可重试错误时立即中断整条链，
+        不继续尝试后续提供者（例如鉴权失败换一个 key 也一样失败）。
+        """
         result = FallbackResult()
         total = 0
         for model in self._chain:
@@ -132,34 +136,10 @@ class FallbackExecutor:
                     result.response = attempt.response
                     return result
 
-                # 👇 核心修复：不可重试错误，直接中断整个链路
+                # 不可重试错误，直接中断整个链路
                 if not attempt.retryable:
                     return _finalize(result)
 
-                if attempt_index < self._max_attempts - 1:
-                    await asyncio.sleep(_backoff_seconds(attempt_index))
-
-        return _finalize(result)
-
-    async def ainvoke(self, request: ChatRequest) -> FallbackResult:
-        """在回退链上异步执行请求。"""
-        result = FallbackResult()
-        total = 0
-        for model in self._chain:
-            for attempt_index in range(self._max_attempts):
-                if self._max_total is not None and total >= self._max_total:
-                    return _finalize(result)
-                total += 1
-                attempt = await self._try_once_async(model, request, attempt_index)
-                result.attempts.append(attempt)
-
-                if attempt.status == "success":
-                    result.succeeded = True
-                    result.response = attempt.response
-                    return result
-
-                if not attempt.retryable:
-                    break
                 if attempt_index < self._max_attempts - 1:
                     await asyncio.sleep(_backoff_seconds(attempt_index))
 
@@ -222,9 +202,18 @@ class FallbackExecutor:
         )
 
 
+# 指数退避参数：第 n 次重试等待 min(BASE**n, CAP) 秒。
+BACKOFF_BASE: float = 2.0
+BACKOFF_CAP: float = 4.0
+
+
 def _backoff_seconds(attempt_index: int) -> float:
-    """指数退避：1s、2s、4s，封顶 4s。"""
-    return min(2.0**attempt_index, 4.0)
+    """指数退避：1s、2s、4s，封顶 4s。
+
+    测试通过 monkeypatch BACKOFF_BASE / BACKOFF_CAP 把等待压到 0，
+    从而验证"不可重试错误没有白等退避"这一时序断言。
+    """
+    return min(BACKOFF_BASE**attempt_index, BACKOFF_CAP)
 
 
 def _finalize(result: FallbackResult) -> FallbackResult:
