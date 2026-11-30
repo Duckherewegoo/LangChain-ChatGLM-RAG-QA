@@ -58,7 +58,7 @@ def live_settings(live_credentials: dict[str, str]):
     return resolved
 
 
-def test_真实模型能连通并返回非空答案(live_settings) -> None:
+def test_live_model_reachable_returns_non_empty(live_settings) -> None:
     """最小连通性：一次真实 invoke 必须拿到非空 content。"""
     assert live_settings.is_configured, (
         "真实模型配置不完整（provider / model_name / api_key 三者需齐全）："
@@ -77,7 +77,7 @@ def test_真实模型能连通并返回非空答案(live_settings) -> None:
     assert response.provider == live_settings.provider
 
 
-async def test_真实模型的异步路径与同步路径一致(live_settings) -> None:
+async def test_live_async_path_matches_sync(live_settings) -> None:
     """ainvoke 走的是独立代码路径（曾出现过 ainvoke 被重复定义覆盖）。"""
     model = create_chat_model(live_settings)
     request = ChatRequest(messages=[{"role": "user", "content": "请只回答两个字：收到"}])
@@ -87,7 +87,7 @@ async def test_真实模型的异步路径与同步路径一致(live_settings) -
     assert response.content.strip(), "真实模型异步路径返回了空 content"
 
 
-def test_真实回退链只尝试配置里的模型(live_settings) -> None:
+def test_live_fallback_only_tries_configured_models(live_settings) -> None:
     """通过 FallbackExecutor 走一次真实调用，attempted_models 必须非空且都是真实模型。"""
     model = create_chat_model(live_settings)
     executor = FallbackExecutor(
@@ -109,7 +109,7 @@ def test_真实回退链只尝试配置里的模型(live_settings) -> None:
     assert result.response.content.strip()
 
 
-def test_错误密钥在真实路径上被判为不可重试(live_settings) -> None:
+def test_bad_key_is_non_retryable_on_real_path(live_settings) -> None:
     """用确定非法的 key 打真实端点：必须在第一次尝试后就中断，不能把备用链烧一遍。
 
     这条用例验证的是错误分类在真实 HTTP 响应上的判定（401/403 → 永久失败），
@@ -140,7 +140,7 @@ def test_错误密钥在真实路径上被判为不可重试(live_settings) -> N
     assert isinstance(result.final_error, RAGError)
 
 
-def test_真实端点清单来自环境而非硬编码(live_credentials: dict[str, str]) -> None:
+def test_endpoint_list_comes_from_env_not_hardcoded(live_credentials: dict[str, str]) -> None:
     """守住本文件的可信度：集成测试必须读环境变量，不允许出现任何默认密钥。
 
     必须声明 live_credentials 依赖，缺凭证时由该 fixture 统一 skip。

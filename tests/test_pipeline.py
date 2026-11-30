@@ -9,7 +9,7 @@ from data_process.pipeline import DocumentChunker, DocumentLoader, IngestPipelin
 from model.fallback import FallbackExecutor
 from rag.agent import AgentDependencies, AgentRequest, AgentRunner, build_agent
 from rag.service import AnswerRequest
-from rag.tools import Guardrails
+from rag.tools import AgentBudgetExceeded, Guardrails
 from settings import AgentSettings, GuardrailsSettings
 from tests._support import AuditableModel, ToolFirstModel
 
@@ -111,7 +111,7 @@ def test_guardrails_rejects_prompt_injection(guardrails):
 
 def test_guardrails_budget_enforcement(guardrails):
     guardrails.check_iteration(1)
-    with pytest.raises(Exception) as exc_info:
+    with pytest.raises(AgentBudgetExceeded) as exc_info:
         guardrails.check_iteration(99)
     # 修复：匹配源码真实的报错文案
     assert "最大迭代次数" in str(exc_info.value) or "iteration" in str(exc_info.value).lower()
